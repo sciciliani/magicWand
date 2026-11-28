@@ -200,8 +200,8 @@ static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v;
 
 static void sendLight() {
   const light::Prefs& p = light::prefs();
-  comm::outf("LIGHT {\"hw\":%d,\"on\":%u,\"bright\":%u,\"events\":%u,\"leds\":%d,\"maxlit\":%d,\"info\":\"%s\"}",
-             HAS_LIGHT, p.on, p.bright, p.events, LIGHT_LEDS, LIGHT_MAX_LIT, light::info());
+  comm::outf("LIGHT {\"hw\":%d,\"on\":%u,\"bright\":%u,\"events\":%u,\"leds\":%u,\"chip\":\"%s\",\"maxlit\":%d,\"info\":\"%s\"}",
+             HAS_LIGHT, p.on, p.bright, p.events, p.leds, light::chipName(p.chip), LIGHT_MAX_LIT, light::info());
 }
 
 static void sendSound() {
@@ -515,9 +515,9 @@ static void handle(char* line) {
     comm::outf("OK SOUND %s%s%s", a1, a2 ? " " : "", a2 ? a2 : "");
   } else if (!strcmp(cmd, "LIGHT")) {
     // LIGHT                          -> LIGHT {"on":1,"bright":60,...}
-    // LIGHT on|off | bright <0-100> | events <mask>       (saved)
+    // LIGHT on|off | bright <0-100> | events <mask> | leds <1-16> | chip grb|grbw|grb16   (saved)
     // LIGHT <cast|lightning|glow|error|learned|wake|lowbat|walk>   show it now (even when off)
-    // LIGHT px <0-7> <rrggbb> [ms] | stop
+    // LIGHT px <0..leds-1> <rrggbb> [ms] | stop
     if (!a1) return sendLight();
     char* a3 = strtok_r(nullptr, " ", &save);
     char* a4 = strtok_r(nullptr, " ", &save);
@@ -529,17 +529,25 @@ static void handle(char* line) {
       light::setBright((uint8_t)clampi(atoi(a2), 0, 100));
     } else if (!strcmp(a1, "events") && a2) {
       light::setEvents((uint8_t)atoi(a2));
+    } else if (!strcmp(a1, "leds") && a2) {
+      light::off();
+      light::setLeds((uint8_t)clampi(atoi(a2), 1, light::LIGHT_MAX_LEDS));
+    } else if (!strcmp(a1, "chip") && a2) {
+      uint8_t c;
+      if (!light::chipFromName(a2, c)) return comm::out("ERR LIGHT chip grb|grbw|grb16");
+      light::off();
+      light::setChip(c);
     } else {
       saved = false;
       if (!strcmp(a1, "stop")) {
         light::off();
       } else if (!strcmp(a1, "px") && a2 && a3) {
-        light::pixel((uint8_t)clampi(atoi(a2), 0, LIGHT_LEDS - 1), strtoul(a3, nullptr, 16),
+        light::pixel((uint8_t)clampi(atoi(a2), 0, light::prefs().leds - 1), strtoul(a3, nullptr, 16),
                      a4 ? (uint16_t)clampi(atoi(a4), 50, 5000) : 1500);
       } else if (light::fromName(a1, e)) {
         light::test(e);
       } else {
-        return comm::out("ERR LIGHT <effect>|walk|on|off|bright 0-100|events <mask>|px <i> <rrggbb> [ms]|stop");
+        return comm::out("ERR LIGHT <effect>|walk|on|off|bright 0-100|events <mask>|leds <n>|chip grb|grbw|grb16|px <i> <rrggbb> [ms]|stop");
       }
     }
     if (saved) storage::saveLight();

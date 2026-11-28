@@ -9,7 +9,7 @@
 #include <string.h>
 
 static_assert(LIGHT_MAX_LIT >= 1 && LIGHT_MAX_LIT <= 3, "the pin-powered ring: 1 to 3 LEDs lit at most");
-static_assert(LIGHT_LEDS >= LIGHT_MAX_LIT && LIGHT_LEDS <= 16, "LIGHT_LEDS: 1-16");
+static_assert(LIGHT_LEDS >= 1 && LIGHT_LEDS <= light::LIGHT_MAX_LEDS, "LIGHT_LEDS: 1-16 (the default; LIGHT leds <n> changes it)");
 
 namespace light {
 
@@ -24,7 +24,7 @@ static const GPIO_Port_TypeDef kDataPort = (PIN_LIGHT_DATA == D8 || PIN_LIGHT_DA
 static const uint32_t kDataMask = 1u << (PIN_LIGHT_DATA == D8 ? 3 : PIN_LIGHT_DATA == D10 ? 5 : PIN_LIGHT_DATA == D4 ? 4 : 5);
 
 static Prefs pf = defaults();
-static Rgb px[LIGHT_LEDS];
+static Rgb px[LIGHT_MAX_LEDS];
 static Effect cur = kNumEffects;
 static uint32_t t0 = 0, lastFrame = 0;
 static bool powered = false;
@@ -49,11 +49,12 @@ static inline void sendByte(uint8_t v, uint32_t t0h, uint32_t t1h, uint32_t tbit
 // Push px[] to the ring, after applying the safety limits.
 static void show() {
   // 1) at most LIGHT_MAX_LIT LEDs lit
-  Rgb out[LIGHT_LEDS];
+  Rgb out[LIGHT_MAX_LEDS];
+  const int n = pf.leds;
   uint8_t lit = 0;
   uint16_t level = (uint16_t)LIGHT_MAX_LEVEL * pf.bright / 100;  // brightest a channel may be
   uint32_t sum = 0;
-  for (int i = 0; i < LIGHT_LEDS; i++) {
+  for (int i = 0; i < n; i++) {
     Rgb p = px[i];
     bool on = p.r || p.g || p.b;
     if (on && lit >= LIGHT_MAX_LIT) on = false;
@@ -70,7 +71,8 @@ static void show() {
   }
   // 2) the whole frame within the pin's current budget
   if (sum > LIGHT_BUDGET) {
-    for (auto& p : out) {
+    for (int i = 0; i < n; i++) {
+      Rgb& p = out[i];
       p.r = (uint8_t)(p.r * LIGHT_BUDGET / sum);
       p.g = (uint8_t)(p.g * LIGHT_BUDGET / sum);
       p.b = (uint8_t)(p.b * LIGHT_BUDGET / sum);
@@ -79,10 +81,18 @@ static void show() {
   if (!cPerUs) return;
   uint32_t t0h = cPerUs * 35 / 100, t1h = cPerUs * 80 / 100, tbit = cPerUs * 130 / 100;
   noInterrupts();
-  for (const auto& p : out) {
-    sendByte(p.g, t0h, t1h, tbit);
-    sendByte(p.r, t0h, t1h, tbit);
-    sendByte(p.b, t0h, t1h, tbit);
+  for (int i = 0; i < n; i++) {
+    const Rgb& p = out[i];
+    if (pf.chip == kGRB16) {  // 16 bits per colour, MSB first: 0xAB -> 0xABAB
+      sendByte(p.g, t0h, t1h, tbit); sendByte(p.g, t0h, t1h, tbit);
+      sendByte(p.r, t0h, t1h, tbit); sendByte(p.r, t0h, t1h, tbit);
+      sendByte(p.b, t0h, t1h, tbit); sendByte(p.b, t0h, t1h, tbit);
+    } else {
+      sendByte(p.g, t0h, t1h, tbit);
+      sendByte(p.r, t0h, t1h, tbit);
+      sendByte(p.b, t0h, t1h, tbit);
+      if (pf.chip == kGRBW) sendByte(0, t0h, t1h, tbit);  // white channel unused
+    }
   }
   interrupts();
   GPIO_PortOutClear(kDataPort, kDataMask);  // low = latch (the next frame comes > 10 ms later)
@@ -120,7 +130,7 @@ static bool on(uint32_t t, uint32_t a, uint32_t b) { return t >= a && t < b; }
 // Fill px[] for time t (ms) of effect e. Returns false when the effect is over.
 static bool frame(Effect e, uint32_t t) {
   memset(px, 0, sizeof(px));
-  const int N = LIGHT_LEDS;
+  const int N = pf.leds ? pf.leds : 1;
   switch (e) {
     case kCast: {  // a two-LED comet runs once round the ring (~320 ms)
       if (t >= 340) return false;
@@ -231,16 +241,26 @@ void off() {
 void setEnabled(bool en) { pf.on = en; }
 void setBright(uint8_t pct) { pf.bright = pct > 100 ? 100 : pct; }
 void setEvents(uint8_t m) { pf.events = m & kEventMask; }
+void setChip(uint8_t c) {
+  if (c < kNumChips) pf.chip = c;
+}
+void setLeds(uint8_t n) {
+  if (n >= 1 && n <= LIGHT_MAX_LEDS) pf.leds = n;
+}
 void setPrefs(const Prefs& p) {
   setEnabled(p.on);
   setBright(p.bright);
   setEvents(p.events);
+  pf.chip = kGRB;
+  pf.leds = LIGHT_LEDS;
+  setChip(p.chip);
+  setLeds(p.leds);
 }
 const Prefs& prefs() { return pf; }
 
 const char* info() {
-  static char buf[72];
-  snprintf(buf, sizeof(buf), "%d LEDs, max %d lit, power D%d, data D%d%s", LIGHT_LEDS, LIGHT_MAX_LIT,
+  static char buf[88];
+  snprintf(buf, sizeof(buf), "%d LEDs %s, max %d lit, power D%d, data D%d%s", pf.leds, chipName(pf.chip), LIGHT_MAX_LIT,
            (int)PIN_LIGHT_PWR, (int)PIN_LIGHT_DATA, cPerUs ? "" : ", NO cycle counter (dark)");
   return buf;
 }
@@ -256,6 +276,8 @@ const Prefs& prefs() { return pf; }
 void setEnabled(bool) {}
 void setBright(uint8_t) {}
 void setEvents(uint8_t) {}
+void setChip(uint8_t) {}
+void setLeds(uint8_t) {}
 void event(sound::Sound, sound::Sound) {}
 void test(Effect) {}
 void pixel(uint8_t, uint32_t, uint16_t) {}
@@ -275,7 +297,16 @@ Prefs defaults() {
   p.on = 1;
   p.bright = 60;
   p.events = kEventMask;
+  p.chip = kGRB;
+  p.leds = LIGHT_LEDS;
   return p;
+}
+static const char* const kChips[] = {"grb", "grbw", "grb16"};
+const char* chipName(uint8_t c) { return c < kNumChips ? kChips[c] : "?"; }
+bool chipFromName(const char* nm, uint8_t& out) {
+  for (uint8_t k = 0; k < kNumChips; k++)
+    if (!strcasecmp(nm, kChips[k])) { out = k; return true; }
+  return false;
 }
 bool fromName(const char* nm, Effect& out) {
   for (uint8_t k = 0; k < sizeof(kNames) / sizeof(kNames[0]); k++)

@@ -242,6 +242,15 @@
               <span class="hint">Share of the firmware's cap. Powered from a pin, the ring never lights more than 3 LEDs, and always dim.</span>
             </label>
             <div class="row">
+              <label class="inline">LEDs <input type="number" id="godLeds" min="1" max="16" step="1" style="width:4.5em" /></label>
+              <label class="inline">Chip <select id="godChip">
+                <option value="grb">WS2812B (3 bytes)</option>
+                <option value="grbw">RGBW (4 bytes)</option>
+                <option value="grb16">16-bit colour, WS2816 (6 bytes)</option>
+              </select></label>
+              <span class="hint">Strip prototype (may be removed). Every other LED lights, with odd colours? Pick 16-bit. Saved on the wand.</span>
+            </div>
+            <div class="row">
               <label class="inline">Colour <input type="color" id="godPxColor" value="#ffb020" /></label>
               <span class="hint">Tap an LED in the ring to light it on the wand for 1.5 s.</span>
             </div>

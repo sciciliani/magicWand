@@ -54,12 +54,14 @@ Only `A–Z a–z 0–9 - _` survive; anything else becomes `_`. Max 15 characte
 | `SOUND tone <hz> [ms] [duty 1–50]` | One tone, 100–12000 Hz, up to 5 s (default 500 ms, duty 50 = loudest). Volume and pitch apply | `OK SOUND tone hz` |
 | `SOUND sweep <fromHz> <toHz> [ms]` | Glide from one pitch to another (default 2 s): find where the buzzer is loudest | `OK SOUND sweep from` |
 | `SOUND stop` | Silence | `OK SOUND stop` |
-| `LIGHT` | Light ring state (0.7.0) | `LIGHT {"hw":1,"on":1,"bright":60,"events":121,"leds":8,"maxlit":3,"info":"8 LEDs, max 3 lit, power D10, data D8"}` |
+| `LIGHT` | Light ring state (0.7.0) | `LIGHT {"hw":1,"on":1,"bright":60,"events":121,"leds":8,"chip":"grb","maxlit":3,"info":"8 LEDs grb, max 3 lit, power D10, data D8"}` |
 | `LIGHT <cast\|lightning\|glow\|error\|learned\|wake\|lowbat\|walk>` | Show a blink now, even when off. `walk` lights each LED in turn (wiring check) | `OK LIGHT name` |
 | `LIGHT on\|off` | Event blinks on/off. Saved | `OK LIGHT on` |
 | `LIGHT bright <0–100>` | Brightness, as a share of the firmware's cap (`LIGHT_MAX_LEVEL`). Saved | `OK LIGHT bright n` |
 | `LIGHT events <mask>` | Which events blink: same bits as `SOUND events` (121 = all). A cast shows the same choice as its sound. Saved | `OK LIGHT events n` |
-| `LIGHT px <0–7> <rrggbb> [ms]` | Light one LED in one colour (default 1500 ms, max 5000) | `OK LIGHT px i` |
+| `LIGHT leds <1–16>` | *Prototype, may be removed.* How many LEDs are on the strip/ring (0.7.2; default `LIGHT_LEDS`). Saved | `OK LIGHT leds n` |
+| `LIGHT chip grb\|grbw\|grb16` | *Prototype, may be removed.* Bytes per LED on the wire (0.7.2): `grb` WS2812B (3), `grbw` RGBW parts (4), `grb16` 16-bit-per-colour parts such as WS2816 (6). Saved | `OK LIGHT chip name` |
+| `LIGHT px <0–leds-1> <rrggbb> [ms]` | Light one LED in one colour (default 1500 ms, max 5000) | `OK LIGHT px i` |
 | `LIGHT stop` | Off now | `OK LIGHT stop` |
 | `BAT` | Battery | `BAT <pct> <volts> <charging>` |
 | `SLEEP` | Deep sleep now | `SLEEP requested` |

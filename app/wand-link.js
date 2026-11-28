@@ -320,14 +320,17 @@ export class MockWand {
       case 'CAL': this._emit('CAL hold the wand still, tip pointing straight up'); setTimeout(() => this._line('CAL ok 0.012 0.998 -0.051'), 1500); break;
       case 'BUZZ': this._emit('OK BUZZ'); break;
       case 'LIGHT': {
-        const lg = this.lgt || (this.lgt = { on: 1, bright: 60, events: 121 });
+        const lg = this.lgt || (this.lgt = { on: 1, bright: 60, events: 121, leds: 8, chip: 'grb' });
         const fx = ['cast', 'lightning', 'glow', 'error', 'learned', 'wake', 'lowbat', 'walk'];
         const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, parseInt(v, 10) || 0));
-        if (!a1) { this._emit(`LIGHT ${JSON.stringify({ hw: 1, ...lg, leds: 8, maxlit: 3, info: 'demo (no ring)' })}`); break; }
+        if (!a1) { this._emit(`LIGHT ${JSON.stringify({ hw: 1, leds: 8, chip: 'grb', ...lg, maxlit: 3, info: `demo (no ring), ${lg.leds || 8} LEDs ${lg.chip || 'grb'}` })}`); break; }
         if (a1 === 'on' || a1 === 'off') lg.on = a1 === 'on' ? 1 : 0;
         else if (a1 === 'bright' && a2) lg.bright = clamp(a2, 0, 100);
         else if (a1 === 'events' && a2) lg.events = clamp(a2, 0, 255) & 121;
-        else if (!(a1 === 'stop' || (a1 === 'px' && a2 && rest[0]) || fx.includes(a1))) { this._emit('ERR LIGHT <effect>|walk|on|off|bright|events|px|stop'); break; }
+        else if (a1 === 'leds' && a2) lg.leds = clamp(a2, 1, 16);
+        else if (a1 === 'chip' && ['grb', 'grbw', 'grb16'].includes(a2)) lg.chip = a2;
+        else if (a1 === 'chip') { this._emit('ERR LIGHT chip grb|grbw|grb16'); break; }
+        else if (!(a1 === 'stop' || (a1 === 'px' && a2 && rest[0]) || fx.includes(a1))) { this._emit('ERR LIGHT <effect>|walk|on|off|bright|events|leds|chip|px|stop'); break; }
         this._save();
         this._emit(`OK LIGHT ${a1}${a2 ? ' ' + a2 : ''}`);
         break;

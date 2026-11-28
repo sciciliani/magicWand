@@ -254,6 +254,8 @@ export function initGodMode({ send, connected, info, toast, showTab }) {
   }
   $('#godLightStop').addEventListener('click', () => { send('LIGHT stop'); cancelAnimationFrame(anim); paint(null); });
   const setL = (line) => { if (connected()) { send(line); send('LIGHT'); } };
+  $('#godLeds').addEventListener('change', (e) => { const n = Math.min(16, Math.max(1, parseInt(e.target.value, 10) || 1)); setL(`LIGHT leds ${n}`); });
+  $('#godChip').addEventListener('change', (e) => setL(`LIGHT chip ${e.target.value}`));
   $('#godLightOn').addEventListener('change', (e) => setL(`LIGHT ${e.target.checked ? 'on' : 'off'}`));
   $('#godBright').addEventListener('input', () => ($('#godBrightOut').textContent = `${$('#godBright').value} %`));
   $('#godBright').addEventListener('change', () => { setL(`LIGHT bright ${$('#godBright').value}`); send('LIGHT cast'); preview('cast'); });
@@ -264,12 +266,14 @@ export function initGodMode({ send, connected, info, toast, showTab }) {
   }));
   function renderLight() {
     const ok = connected() && !!light && light.hw !== 0;
-    document.querySelectorAll('#godRing button, #godLightPads button, #godLightStop, #godLightOn, #godBright, #godPxColor, .god-light-events input')
+    document.querySelectorAll('#godRing button, #godLightPads button, #godLightStop, #godLightOn, #godBright, #godPxColor, #godLeds, #godChip, .god-light-events input')
       .forEach((x) => (x.disabled = !ok));
     if (!light) { $('#godLightHw').textContent = connected() ? 'needs firmware 0.7.0' : '—'; return; }
     if (ring.children.length !== LEDS()) buildRing();
     $('#godLightHw').textContent = light.info || '—';
     $('#godLightOn').checked = !!light.on;
+    $('#godLeds').value = light.leds || 8;
+    $('#godChip').value = light.chip || 'grb';
     $('#godBright').value = light.bright;
     $('#godBrightOut').textContent = `${light.bright} %`;
     document.querySelectorAll('.god-light-events input').forEach((x) => (x.checked = !!(light.events & (1 << +x.dataset.lev))));

@@ -32,8 +32,17 @@ struct Prefs {
   uint8_t on;      // 0 = no event blinks (tests still light)
   uint8_t bright;  // 0-100 %, of the LIGHT_MAX_LEVEL cap
   uint8_t events;  // bit (1 << Effect) set = that event blinks
-  uint8_t reserved;
+  uint8_t chip;    // Chip: how many bytes each LED takes on the wire
+  uint8_t leds;    // LEDs on the strip/ring, 1..LIGHT_MAX_LEDS
+  uint8_t reserved[3];
 };
+// PROTOTYPE (0.7.2, for the 2.7 mm strip test): chip + leds can be removed later; the 8-LED
+// WS2812B ring (kGRB, LIGHT_LEDS) is the real target and the default.
+// What the LEDs expect on the data line. Plain WS2812B = kGRB (3 bytes per LED).
+// RGBW parts (SK6812 RGBW) = kGRBW (4 bytes). 16-bit-per-colour parts (WS2816) = kGRB16 (6 bytes):
+// on a 24-bit setting those light every other LED, with wrong colours.
+enum Chip : uint8_t { kGRB, kGRBW, kGRB16, kNumChips };
+constexpr int LIGHT_MAX_LEDS = 16;
 constexpr uint8_t kEventMask = (1 << kCast) | (1 << kError) | (1 << kLearned) | (1 << kWake) | (1 << kLowBat);
 Prefs defaults();
 
@@ -43,6 +52,10 @@ const Prefs& prefs();
 void setEnabled(bool on);
 void setBright(uint8_t pct);
 void setEvents(uint8_t mask);
+void setChip(uint8_t chip);
+void setLeds(uint8_t n);
+bool chipFromName(const char* name, uint8_t& out);  // grb, grbw, grb16
+const char* chipName(uint8_t chip);
 
 // An event happened. `event` decides whether it blinks (prefs), `shown` is
 // what to show: for a cast, the sound the wand chose (cast/lightning/glow).

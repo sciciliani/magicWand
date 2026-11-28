@@ -82,9 +82,13 @@ Key decisions (agreed with Santiago, don't undo without asking):
    silent. `sound::begin()` now probes TIMER3, 1, 2, 4 (skipping the IR one) by reading the pin back. BOOT prints
    `Sound: TIMERn on D0, …` or `Sound: SILENT: no timer reaches D0 (tried …)`.
 
-12. **Light ring (0.7.0)**: BOOT prints `Light: 8 LEDs, max 3 lit, power D10, data D8`. `LIGHT walk` must light
+12. **Light ring (0.7.0; 0.7.2 adds `LIGHT leds <n>` and `LIGHT chip grb|grbw|grb16`, saved)**: BOOT prints `Light: 8 LEDs grb, max 3 lit, power D10, data D8`. `LIGHT walk` must light
    LEDs 0..7 in turn. Wrong colours = the WS2812B timing (light.cpp: 0.35/0.8/1.3 µs from SystemCoreClock) or the
    pin can't power the ring (flicker): then move the ring's 5V to BAT+ through a spare IR driver board on the power pin.
+
+13. **Strip prototype (0.7.2), removable**: `LIGHT chip` / `LIGHT leds` and the God mode LEDs/Chip settings exist only to try
+   the 2.7 mm strip (its LEDs take 6 bytes each = `grb16`). The 8-LED WS2812B ring is the real target. If the strip is dropped,
+   remove chip/leds from light.* Prefs, storage lightValid, the .ino handler, MockWand, index.html, god-mode.js and PROTOCOL.md.
 
 ## Next steps / ideas (not started)
 
