@@ -1,7 +1,7 @@
 // config.h — MagicWand v2: pins and defaults (docs/MagicWand-v2.md).
 #pragma once
 
-#define FW_VERSION "2.0.7"
+#define FW_VERSION "2.0.8"
 #define NAME_PREFIX "Wand"
 
 // Pins (XIAO MG24 Sense). D0..D7 = PC0..PC7, D8 = PA3, D9 = PA4, D10 = PA5. Never use D1.

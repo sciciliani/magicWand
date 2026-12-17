@@ -33,8 +33,17 @@ static char devName[24] = "Wand";
 static char bleLine[kLine], serLine[kLine];
 static size_t bleLen = 0, serLen = 0;
 
+// Built by hand: the UART service is in the advertisement, so the app finds the wand by service whatever its name;
+// the name ("Wand-Phoenix") goes in the scan response.
 static sl_status_t advertise() {
-  sl_status_t sc = sl_bt_legacy_advertiser_generate_data(advSet, sl_bt_advertiser_general_discoverable);
+  uint8_t adv[31], rsp[31];
+  size_t a = 0, r = 0;
+  adv[a++] = 2; adv[a++] = 0x01; adv[a++] = 0x06;                       // flags: general discoverable, LE only
+  adv[a++] = 17; adv[a++] = 0x07; memcpy(adv + a, kSvc.data, 16); a += 16; // complete list of 128-bit services
+  size_t n = strlen(devName); if (n > 29) n = 29;
+  rsp[r++] = (uint8_t)(n + 1); rsp[r++] = 0x09; memcpy(rsp + r, devName, n); r += n;   // complete local name
+  sl_status_t sc = sl_bt_legacy_advertiser_set_data(advSet, sl_bt_advertiser_advertising_data_packet, a, adv);
+  if (sc == SL_STATUS_OK) sc = sl_bt_legacy_advertiser_set_data(advSet, sl_bt_advertiser_scan_response_packet, r, rsp);
   return sc == SL_STATUS_OK ? sl_bt_legacy_advertiser_start(advSet, sl_bt_advertiser_connectable_scannable) : sc;
 }
 

@@ -142,6 +142,7 @@ static void handle(char* line) {
       if (a1[0] == 'v') cfg.volume = v; else if (a1[0] == 'l') cfg.light = v; else cfg.motor = v ? 1 : 0;
       fx::set(cfg.volume, cfg.light, cfg.motor);
     } else if (!strcmp(a1, "name")) {
+      if (!strncasecmp(a2, NAME_PREFIX "-", sizeof(NAME_PREFIX))) a2 += sizeof(NAME_PREFIX);   // "Wand-Phoenix" -> "Phoenix": the prefix is added back
       size_t n = strlen(a2);
       if (!n || n > 15) return out("ERR SET name: 1-15 of A-Z a-z 0-9 -");
       for (size_t k = 0; k < n; k++) if (!isalnum((unsigned char)a2[k]) && a2[k] != '-') return out("ERR SET name: 1-15 of A-Z a-z 0-9 -");
@@ -225,7 +226,8 @@ void setup() {
   ir::off();
   wakeWhy = power::wakeReason();
   store::begin();
-  if (cfg.name[0]) snprintf(name, sizeof(name), "%s", cfg.name);
+  // Always "Wand-<name>", so people spot it in any Bluetooth list and the app's "Wand" filter finds it
+  if (cfg.name[0]) snprintf(name, sizeof(name), strncasecmp(cfg.name, "Wand", 4) ? NAME_PREFIX "-%s" : "%s", cfg.name);
   else snprintf(name, sizeof(name), NAME_PREFIX "-%04X", (unsigned)(getDeviceUniqueId() & 0xFFFF));
   pinMode(PIN_USER_LED, OUTPUT); digitalWrite(PIN_USER_LED, HIGH);
   pinMode(PIN_VBAT_EN, OUTPUT); digitalWrite(PIN_VBAT_EN, LOW);
