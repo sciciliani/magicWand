@@ -30,7 +30,7 @@ struct IrCode {
   uint8_t pw;          // 0 = pulse-distance (NEC, Coolix...), 1 = pulse-width (Sony)
   uint8_t nbits;       // data bits per frame (1..255)
   uint8_t repeats;     // frames sent per press (1..IR_MAX_REPEATS)
-  uint8_t pad;
+  uint8_t next;        // 0.7.5: chained code sent right after this one = slot + 1 (0 = none); was padding (0)
   uint8_t data[IR_MAX_BYTES];  // bits MSB-first, in the order they are sent
 };
 
@@ -71,6 +71,9 @@ void receiverOn();
 void startLearn();
 LearnState pollLearn(IrCode& out);  // fills `out` (keeps its name) when kDone
 void stopLearn();                   // also powers the receiver down
+uint16_t measuredKhz();             // carrier of the last capture (carrier-out receiver), 0 = unknown
+const char* receiverInfo();         // which receiver kind the firmware expects (BOOT line)
+const char* lastCaptureInfo();      // the last capture's first durations (LEARN diagnostics)
 
 
 }  // namespace ir

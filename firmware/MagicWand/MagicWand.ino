@@ -15,6 +15,7 @@
 #include "comm.h"
 #include "config.h"
 #include "gesture.h"
+#include "trace.h"
 #include "haptics.h"
 #include "sound.h"
 #include "light.h"
@@ -32,6 +33,7 @@ using wand::kMaxGestures;
 // ------------------------------------------------------------------ state
 static wand::FeatureFrame frame;
 static wand::Segmenter segmenter;
+static wand::Tracer tracer;     // RECOGNIZER_TRACE (0.8.0): spells as drawings, see trace.h
 
 enum Mode { kNormal, kRecording, kLearning, kCalibrating };
 static Mode mode = kNormal;
@@ -39,7 +41,7 @@ static int modeTarget = -1;       // gesture / code slot being recorded or learn
 static uint32_t modeDeadline = 0;
 static uint32_t recArmAt = 0;     // recording starts after the countdown buzz
 
-static bool streaming = false;
+static uint8_t streaming = 0;  // 1 = features (F), 2 = features + raw IMU (R, 0.7.6: grip lab), 3 = raw only at 50 Hz (0.7.7: pointer)
 static bool practice = false;  // Training tab: recognize, but never buzz or send IR
 static uint32_t lastMotionMs = 0;
 static uint32_t cooldownUntil = 0;
@@ -115,13 +117,27 @@ static void sendInfo() {
                   settings.bind[g] == kNoBinding ? -1 : settings.bind[g]);
   n += snprintf(buf + n, sizeof(buf) - n, "],\"c\":[");
   for (int c = 0; c < IR_MAX_CODES; c++)
-    n += snprintf(buf + n, sizeof(buf) - n, "%s{\"n\":\"%s\",\"k\":%u,\"l\":%u}", c ? "," : "", codes[c].name,
-                  codes[c].khz, ir::rawLength(codes[c]));
+    n += snprintf(buf + n, sizeof(buf) - n, "%s{\"n\":\"%s\",\"k\":%u,\"l\":%u,\"x\":%d}", c ? "," : "", codes[c].name,
+                  codes[c].khz, ir::rawLength(codes[c]), codes[c].next ? codes[c].next - 1 : -1);
   snprintf(buf + n, sizeof(buf) - n, "]}");
   comm::out(buf);
 }
 
 static uint16_t rawBuf[IR_RAW_MAX];
+
+// Send a code and the codes chained after it (0.7.5, CHAIN): the "master code" is one code per TV
+// brand, sent one after the other. A short pause between them; each slot at most once.
+static void sendChain(int c) {
+  uint32_t seen = 0;
+  for (int hops = 0; validC(c) && hops < IR_MAX_CODES && !(seen & (1ul << c)); hops++) {
+    seen |= 1ul << c;
+    if (codes[c].khz) {
+      if (hops) delay(CHAIN_GAP_MS);
+      ir::send(codes[c]);
+    }
+    c = codes[c].next ? codes[c].next - 1 : -1;
+  }
+}
 
 // "IRCODE 0 AC_20 coolix-like 48 bits x2 B24D1FE048B7" — human-readable summary.
 static void describeCode(int c) {
@@ -235,7 +251,7 @@ static void handle(char* line) {
     comm::outf("IMU %s acc %s %s %s g, gyro %s %s %s dps", ok ? "ok" : "READ-FAILED", FX(a.x).s, FX(a.y).s,
                FX(a.z).s, FX(g.x, 1).s, FX(g.y, 1).s, FX(g.z, 1).s);
   } else if (!strcmp(cmd, "STREAM")) {
-    streaming = i1 == 1;
+    streaming = (i1 >= 1 && i1 <= 3) ? (uint8_t)i1 : 0;
     comm::outf("OK STREAM %d", streaming);
   } else if (!strcmp(cmd, "REC")) {  // REC <g> [name]
     if (!validG(i1)) return comm::out("ERR REC slot");
@@ -405,6 +421,7 @@ static void handle(char* line) {
   } else if (!strcmp(cmd, "DUMPC")) {
     if (!validC(i1)) return comm::out("ERR DUMPC");
     dumpCode(i1);
+    if (codes[i1].next) comm::outf("CHAIN %d %d", i1, codes[i1].next - 1);  // restore with the CHAIN command
   } else if (!strcmp(cmd, "CNAME")) {
     if (!validC(i1) || !a2) return comm::out("ERR CNAME");
     setName(codes[i1].name, sizeof(codes[i1].name), a2);
@@ -414,6 +431,8 @@ static void handle(char* line) {
     if (!validC(i1)) return comm::out("ERR CCLR");
     memset(&codes[i1], 0, sizeof(IrCode));
     storage::saveCode(i1);
+    for (int c = 0; c < IR_MAX_CODES; c++)  // nothing chains to an empty slot (it may hold another code later)
+      if (codes[c].next == i1 + 1) { codes[c].next = 0; storage::saveCode(c); }
     for (int g = 0; g < kMaxGestures; g++)
       if (settings.bind[g] == i1) settings.bind[g] = kNoBinding;
     storage::saveSettings();
@@ -422,9 +441,16 @@ static void handle(char* line) {
     if (!validC(i1) || codes[i1].khz == 0) return comm::out("ERR SEND empty");
     status::solid(true);
     sound::stop();
-    ir::send(codes[i1]);
+    sendChain(i1);
     status::solid(false);
     comm::outf("OK SEND %d", i1);
+  } else if (!strcmp(cmd, "CHAIN")) {  // CHAIN <c> <next|->: send code `next` right after code c (0.7.5)
+    if (!validC(i1) || !a2) return comm::out("ERR CHAIN args: CHAIN <c> <next|->");
+    int nx = strcmp(a2, "-") ? atoi(a2) : -1;
+    if (nx >= 0 && (!validC(nx) || nx == i1)) return comm::out("ERR CHAIN next");
+    codes[i1].next = nx >= 0 ? (uint8_t)(nx + 1) : 0;
+    if (!storage::saveCode(i1)) return comm::out("ERR storage full or failed");
+    comm::outf("OK CHAIN %d %d", i1, nx);
   } else if (!strcmp(cmd, "BIND")) {  // BIND <g> <c | ->
     if (!validG(i1) || !a2) return comm::out("ERR BIND");
     int c = strcmp(a2, "-") ? atoi(a2) : -1;
@@ -449,6 +475,20 @@ static void handle(char* line) {
       comm::outf("OK SET name %s (restarting)", wandName());
       restartAt = millis() + 5000;
       return;
+    }
+    if (!strcmp(a1, "axis")) {  // SET axis <x> <y> <z>: handle -> tip in sensor axes (0.7.6, grip lab)
+      char* a3 = strtok_r(nullptr, " ", &save);
+      char* a4 = strtok_r(nullptr, " ", &save);
+      if (!a3 || !a4) return comm::out("ERR SET axis <x> <y> <z>");
+      float x = atof(a2), y = atof(a3), z = atof(a4), n = sqrtf(x * x + y * y + z * z);
+      if (n < 0.5f) return comm::out("ERR SET axis: not a direction");
+      settings.axis[0] = x / n;
+      settings.axis[1] = y / n;
+      settings.axis[2] = z / n;
+      frame.setAxis({settings.axis[0], settings.axis[1], settings.axis[2]});
+      tracer.setAxis({settings.axis[0], settings.axis[1], settings.axis[2]});
+      storage::saveSettings();
+      return comm::outf("OK SET axis %s %s %s", FX(settings.axis[0], 3).s, FX(settings.axis[1], 3).s, FX(settings.axis[2], 3).s);
     }
     float v = atof(a2);
     if (!strcmp(a1, "thr") && v > 0.1f && v < 2.0f) {
@@ -569,6 +609,7 @@ static void handle(char* line) {
 }
 
 // ------------------------------------------------------------------ gestures
+static void castSpell(int gid);
 static void onSegment() {
   wand::Template t;
   wand::resample(segmenter.data(), segmenter.length(), t);
@@ -593,21 +634,78 @@ static void onSegment() {
   wand::Match m = wand::classify(gestures, kMaxGestures, t, settings.threshold);
   comm::outf("MATCH %d %s %s %d", m.gid, FX(m.dist, 3).s, FX(m.second >= 1e8f ? -1.0f : m.second, 3).s, m.accepted);
   if (!m.accepted || practice) return;  // unrecognized moves stay silent; practice never fires
-  int c = settings.bind[m.gid] == kNoBinding ? -1 : settings.bind[m.gid];
+  castSpell(m.gid);
+}
+
+// A recognised spell: send its code (if any), buzz, sound, light.
+static void castSpell(int gid) {
+  int c = settings.bind[gid] == kNoBinding ? -1 : settings.bind[gid];
   bool fire = c >= 0 && codes[c].khz && (CAST_WHILE_CHARGING || !power::onCharger());
   // IR first, then the buzz: the motor never runs while the IR LED pulses,
   // so the two never pull current from the battery at the same time.
   if (fire) {
     status::solid(true);
     sound::stop();
-    ir::send(codes[c]);
+    sendChain(c);
     status::solid(false);
   }
   haptics::play(haptics::kCast);
   fx(sound::kCast);
   status::flash(status::kCast);
-  comm::outf("CAST %d %d %d", m.gid, c, fire);
+  comm::outf("CAST %d %d %d", gid, c, fire);
   cooldownUntil = millis() + COOLDOWN_MS;
+}
+
+// ------------------------------------------------------------------ spells as drawings (0.8.0)
+// The tracer names the drawing; the spell is the slot whose name fits it (the names the app
+// gives the factory spells: Circle, ZigZag, Stroke, TipUp, ...).
+static bool sameName(const char* a, const char* b) {
+  for (;; a++, b++) {
+    while (*a == '-' || *a == '_' || *a == ' ') a++;
+    while (*b == '-' || *b == '_' || *b == ' ') b++;
+    char x = (*a >= 'A' && *a <= 'Z') ? *a + 32 : *a, y = (*b >= 'A' && *b <= 'Z') ? *b + 32 : *b;
+    if (x != y) return false;
+    if (!x) return true;
+  }
+}
+static int slotFor(wand::Spell sp) {
+  static const char* const kAlias[wand::kNumSpells][3] = {
+      {nullptr},                              // none
+      {"Circle", "CircleLeft", nullptr},      // circle, counter-clockwise
+      {"CircleBack", "Circle", nullptr},      // circle, clockwise: CircleBack if taught, else Circle
+      {"ZigZag", nullptr},
+      {"TipUp", "UpDown", nullptr},           // a flick up comes back down
+      {"Stroke", "DownUp", nullptr},          // a stroke down comes back up
+      {"TipUp", "Up", nullptr},
+      {"Stroke", "Down", nullptr},
+      {"SwishLeft", "Left", nullptr},
+      {"SwishRight", "Right", nullptr},
+      {"SwishLeft", "LeftRight", nullptr},
+      {"SwishRight", "RightLeft", nullptr},
+      {"KeyTurn", "Twist", nullptr},
+      {"Poke", "Thrust", nullptr},
+      {"Pull", nullptr},
+      {nullptr}};
+  for (int k = 0; k < 3 && kAlias[sp][k]; k++)
+    for (int g = 0; g < kMaxGestures; g++)
+      if (gestures[g].name[0] && sameName(gestures[g].name, kAlias[sp][k])) return g;
+  return -1;
+}
+static void onTrace(const wand::TraceEvent& e) {
+  if (e.kind == wand::TraceEvent::kReady) {
+    comm::out("READY");
+    light::ready();  // one soft blink: "I'm listening"
+    return;
+  }
+  if (e.kind != wand::TraceEvent::kMove) return;
+  if (millis() < cooldownUntil) return;
+  comm::outf("SPELL %s %s path=%d turn=%d roll=%d thrust=%s ms=%d", wand::spellName(e.spell), e.seq[0] ? e.seq : "-",
+             (int)e.pathDeg, (int)e.turnDeg, (int)e.rollDeg, FX(e.thrustG).s, (int)e.ms);
+  int g = slotFor(e.spell);
+  // Same line as the template engine, so the app's practice screen works unchanged.
+  comm::outf("MATCH %d %s %s %d", g, g >= 0 ? "0.100" : "9.999", "9.999", g >= 0 ? 1 : 0);
+  if (g < 0 || practice) return;
+  castSpell(g);
 }
 
 static void sampleOnce() {
@@ -628,14 +726,37 @@ static void sampleOnce() {
   float f[kFeat];
   float energy = frame.update(acc, gyro, 1.0f / SAMPLE_HZ, f);
   imu::trackBias(energy);
+#if RECOGNIZER_TRACE
+  wand::TraceEvent te = tracer.update(acc, gyro, 1.0f / SAMPLE_HZ);
+  if (te.kind == wand::TraceEvent::kReady && mode == kNormal) onTrace(te);   // blink even during a cooldown
+#endif
   sampleCount++;
 
   uint32_t now = millis();
   if (energy > STILL_ENERGY) lastMotionMs = now;
 
-  if (streaming && comm::bleNotifying() && (sampleCount % 4) == 0) {
-    comm::outf("F %d %d %d %d %d", (int)(f[0] * 100), (int)(f[1] * 100), (int)(f[2] * 100), (int)(f[3] * 100),
-               (int)energy);
+  // Raw IMU averaged over the 4 samples between two stream lines (STREAM 2, grip lab)
+  static wand::Vec3 rawA{0, 0, 0}, rawG{0, 0, 0};
+  rawA = {rawA.x + acc.x, rawA.y + acc.y, rawA.z + acc.z};
+  rawG = {rawG.x + gyro.x, rawG.y + gyro.y, rawG.z + gyro.z};
+  if (streaming == 3) {  // pointer: raw sensor only, every 2 samples (50 Hz), same units as R
+    if ((sampleCount % 2) == 0) {
+      if (comm::bleNotifying())
+        comm::outf("R %d %d %d %d %d %d", (int)(rawA.x * 500), (int)(rawA.y * 500), (int)(rawA.z * 500),
+                   (int)(rawG.x * 5.0f), (int)(rawG.y * 5.0f), (int)(rawG.z * 5.0f));
+      rawA = {0, 0, 0};
+      rawG = {0, 0, 0};
+    }
+  } else if ((sampleCount % 4) == 0) {
+    if (streaming && comm::bleNotifying()) {
+      comm::outf("F %d %d %d %d %d", (int)(f[0] * 100), (int)(f[1] * 100), (int)(f[2] * 100), (int)(f[3] * 100),
+                 (int)energy);
+      if (streaming == 2)  // acc in mg, gyro in 0.1 deg/s, sensor axes
+        comm::outf("R %d %d %d %d %d %d", (int)(rawA.x * 250), (int)(rawA.y * 250), (int)(rawA.z * 250),
+                   (int)(rawG.x * 2.5f), (int)(rawG.y * 2.5f), (int)(rawG.z * 2.5f));
+    }
+    rawA = {0, 0, 0};
+    rawG = {0, 0, 0};
   }
 
   if (mode == kCalibrating) {
@@ -652,6 +773,7 @@ static void sampleOnce() {
       settings.axis[1] = calSum.y / n;
       settings.axis[2] = calSum.z / n;
       frame.setAxis({settings.axis[0], settings.axis[1], settings.axis[2]});
+      tracer.setAxis({settings.axis[0], settings.axis[1], settings.axis[2]});
       storage::saveSettings();
       comm::outf("CAL ok %s %s %s", FX(settings.axis[0], 3).s, FX(settings.axis[1], 3).s, FX(settings.axis[2], 3).s);
       haptics::play(haptics::kSaved);
@@ -673,6 +795,13 @@ static void sampleOnce() {
     segmenter.reset();
     return;
   }
+#if RECOGNIZER_TRACE
+  if (mode != kRecording) {   // recording a template for the old engine still uses the segmenter
+    segmenter.reset();
+    if (te.kind == wand::TraceEvent::kMove) onTrace(te);
+    return;
+  }
+#endif
   if (segmenter.push(f, energy)) onSegment();
 }
 
@@ -812,6 +941,7 @@ void setup() {
     status::flash(status::kError);
   }
   frame.setAxis({settings.axis[0], settings.axis[1], settings.axis[2]});
+      tracer.setAxis({settings.axis[0], settings.axis[1], settings.axis[2]});
   wand::Vec3 acc, gyro;
   if (imu::read(acc, gyro)) frame.reset(acc);
   TRACE("setup done");
@@ -831,6 +961,7 @@ void setup() {
   nextSampleUs = micros();
   comm::outf("BOOT %s %s wake=%d (%s)", name, FW_VERSION, power::wokeFromSleep(), power::wakeReason());
   comm::outf("IR timing: %s", ir::timingInfo());
+  comm::outf("IR receiver: %s", ir::receiverInfo());
   comm::outf("Sound: %s", sound::info());
   comm::outf("Light: %s", light::info());
   sendStats();
@@ -915,6 +1046,7 @@ void loop() {
         char h[IR_MAX_BYTES * 2 + 1];
         ir::hex(learnBuf, h, sizeof(h));
         comm::outf("LEARN %d ok %u %s %u %u", modeTarget, learnBuf.nbits, h, learnBuf.repeats, learnBuf.khz);
+        comm::outf("IRRAW %s", ir::lastCaptureInfo());
       }
 #if IR_DEBUG
       printCodeShort(learnBuf);
@@ -927,6 +1059,7 @@ void loop() {
       mode = kNormal;
     } else if (s == ir::kTimeout || s == ir::kUnsupported) {
       comm::outf("LEARN %d %s", modeTarget, s == ir::kTimeout ? "timeout" : "unsupported");
+      comm::outf("IRRAW %s", ir::lastCaptureInfo());   // what the receiver saw (to tell noise from an unknown protocol)
       haptics::play(haptics::kError);
     fx(sound::kError);
       status::flash(status::kError);

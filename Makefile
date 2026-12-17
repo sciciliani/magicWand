@@ -28,6 +28,7 @@ help:
 	@echo "make compile    build for the XIAO MG24 Sense"
 	@echo "make upload     build + flash (PORT=$(PORT))"
 	@echo "make ota        build + make app/fw/wand-<version>.gbl for updates over Bluetooth"
+	@echo "make ota-v2     v2 test firmware -> ../magicarts.store/sites/app/wand/fw (wand-<version>.gbl + latest.json)"
 	@echo "make monitor    serial monitor at 115200 (type protocol commands, e.g. HELLO)"
 	@echo "make app        serve the web app at http://localhost:8000 (open in Chrome)"
 
@@ -35,7 +36,12 @@ sync:
 	cp firmware/common/gesture.h firmware/common/gesture.cpp $(SKETCH)/
 	cp firmware/common/gesture.h firmware/common/gesture.cpp $(SKETCH_NRF)/
 
-test: test-gesture test-ir test-ir-codec test-training test-i18n
+test: test-gesture test-ir test-ir-codec test-training test-i18n test-v2-spells
+
+# v2 spells: the simulator, then Santiago's real casts (test/recordings) through the same spells.cpp
+test-v2-spells:
+	mkdir -p build && g++ -O2 -std=c++17 -Ifirmware/MagicWand-v2-test test/v2_spells.cpp firmware/MagicWand-v2-test/spells.cpp -o build/v2_spells && ./build/v2_spells | tail -1
+	for f in test/recordings/*.json; do python3 test/v2_replay.py $$f --sens 5 --check | tail -1 || exit 1; done
 	@for s in $(SKETCH) $(SKETCH_NRF); do \
 	  cmp -s firmware/common/gesture.cpp $$s/gesture.cpp && cmp -s firmware/common/gesture.h $$s/gesture.h \
 	  || { echo "$$s/gesture.* differs from firmware/common: run 'make sync'"; exit 1; }; done
@@ -101,6 +107,12 @@ clean:
 
 # Firmware update file for the app (Settings > Firmware). Commit app/fw/ with the
 # app so the published page offers the update to every wand.
+# v2 test firmware -> the customer app (Settings > Firmware) and the iOS app (it bundles sites/app)
+MAGICARTS ?= ../magicarts.store
+ota-v2:
+	arduino-cli compile --fqbn $(FQBN) $(BOARD_OPTS) --output-dir build/fw-v2 firmware/MagicWand-v2-test
+	python3 tools/make_gbl.py build/fw-v2/MagicWand-v2-test.ino.hex --config firmware/MagicWand-v2-test/config.h --out $(MAGICARTS)/sites/app/wand/fw
+
 ota:
 	arduino-cli compile --fqbn $(FQBN) $(BOARD_OPTS) --output-dir build/fw $(SKETCH)
 	python3 tools/make_gbl.py build/fw/MagicWand.ino.hex

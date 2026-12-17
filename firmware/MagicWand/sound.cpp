@@ -63,6 +63,22 @@ static void routeOff() {
   GPIO_PinOutClear(gpioPortC, kPin);  // pin LOW = buzzer driver off
 }
 
+// The tone timer only runs while a sound plays (0.7.9): stopped and unclocked in between.
+// Only act on a change: touching a timer register while its clock is off faults the chip
+// (0.7.9 hung in deepSleep(): stop() after a sound had already stopped it -> no sleep, no wake).
+static bool timerOn = true;  // setup() leaves it running
+static void timerRun(bool on) {
+  if (!tm || on == timerOn) return;
+  timerOn = on;
+  if (on) {
+    CMU_ClockEnable(tm->clk, true);
+    TIMER_Enable(tm->t, true);
+  } else {
+    TIMER_Enable(tm->t, false);
+    CMU_ClockEnable(tm->clk, false);
+  }
+}
+
 // Volume: a square wave's fundamental is proportional to sin(pi * duty), so
 // scaling that amplitude (not the duty itself) keeps the table's fades smooth
 // at every volume. The volume slider is squared to follow the ear (50 % ~ -12 dB).
@@ -159,6 +175,7 @@ void begin() {
   if (!tm) return;
   setup(*tm);
   routeOff();
+  timerRun(false);
 }
 
 static void start(const BuzzTone* t, uint16_t count) {
@@ -167,6 +184,7 @@ static void start(const BuzzTone* t, uint16_t count) {
   n = count;
   i = 0;
   routeOff();
+  timerRun(true);
   stepStartUs = micros();
   apply(cur[0]);
 }
@@ -232,6 +250,7 @@ bool busy() { return cur != nullptr; }
 void stop() {
   cur = nullptr;
   routeOff();
+  timerRun(false);
 }
 
 void setEnabled(bool en) {

@@ -29,12 +29,14 @@ enum { sl_bt_advertiser_connectable_scannable = 0x2 };
 #define sl_bt_evt_connection_opened_id 0x000600a0
 #define sl_bt_evt_connection_closed_id 0x010600a0
 #define sl_bt_evt_gatt_mtu_exchanged_id 0x000900a0
+#define sl_bt_evt_connection_parameters_id 0x020600a0
 #define sl_bt_evt_gatt_server_attribute_value_id 0x000a00a0
 #define sl_bt_evt_gatt_server_characteristic_status_id 0x030a00a0
 
 typedef struct { bd_addr address; uint8_t address_type, role, connection, bonding, advertiser; uint16_t sync; } sl_bt_evt_connection_opened_t;
 typedef struct { uint16_t reason; uint8_t connection; } sl_bt_evt_connection_closed_t;
 typedef struct { uint8_t connection; uint16_t mtu; } sl_bt_evt_gatt_mtu_exchanged_t;
+typedef struct { uint8_t connection; uint16_t interval, latency, timeout; uint8_t security_mode; uint16_t txsize; } sl_bt_evt_connection_parameters_t;
 typedef struct { uint8_t connection; uint16_t characteristic; uint8_t status_flags; uint16_t client_config_flags, client_config; } sl_bt_evt_gatt_server_characteristic_status_t;
 typedef struct { uint8_t connection; uint16_t attribute; uint8_t att_opcode; uint16_t offset; uint8array value; } sl_bt_evt_gatt_server_attribute_value_t;
 typedef struct {
@@ -43,11 +45,13 @@ typedef struct {
     sl_bt_evt_connection_opened_t evt_connection_opened;
     sl_bt_evt_connection_closed_t evt_connection_closed;
     sl_bt_evt_gatt_mtu_exchanged_t evt_gatt_mtu_exchanged;
+    sl_bt_evt_connection_parameters_t evt_connection_parameters;
     sl_bt_evt_gatt_server_characteristic_status_t evt_gatt_server_characteristic_status;
     sl_bt_evt_gatt_server_attribute_value_t evt_gatt_server_attribute_value;
   } data;
 } sl_bt_msg_t;
 
+sl_status_t sl_bt_connection_get_median_rssi(uint8_t connection, int8_t* rssi);
 sl_status_t sl_bt_gattdb_new_session(uint16_t* session);
 sl_status_t sl_bt_gattdb_add_service(uint16_t session, uint8_t type, uint8_t property, size_t uuid_len, const uint8_t* uuid, uint16_t* service);
 sl_status_t sl_bt_gattdb_add_uuid16_characteristic(uint16_t session, uint16_t service, uint16_t property, uint16_t security, uint8_t flag, sl_bt_uuid_16_t uuid, uint8_t value_type, uint16_t maxlen, size_t value_len, const uint8_t* value, uint16_t* characteristic);
@@ -62,5 +66,10 @@ sl_status_t sl_bt_advertiser_set_timing(uint8_t advertising_set, uint32_t interv
 sl_status_t sl_bt_advertiser_stop(uint8_t advertising_set);
 sl_status_t sl_bt_legacy_advertiser_generate_data(uint8_t advertising_set, uint8_t discover);
 sl_status_t sl_bt_legacy_advertiser_start(uint8_t advertising_set, uint8_t connect);
+sl_status_t sl_bt_legacy_advertiser_set_data(uint8_t advertising_set, uint8_t type, size_t data_len, const uint8_t* data);
+enum { sl_bt_advertiser_advertising_data_packet = 0, sl_bt_advertiser_scan_response_packet = 1 };
 sl_status_t sl_bt_connection_close(uint8_t connection);
 void sl_bt_on_event(sl_bt_msg_t* evt);
+
+sl_status_t sl_bt_system_set_tx_power(int16_t, int16_t, int16_t*, int16_t*);
+sl_status_t sl_bt_connection_set_parameters(uint8_t, uint16_t, uint16_t, uint16_t, uint16_t, uint16_t, uint16_t);

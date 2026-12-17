@@ -610,13 +610,52 @@ static volatile int nEdges = 0;
 static LearnState state = kIdle;
 static uint32_t learnStart = 0;
 static uint16_t raw[IR_CAPTURE_EDGES];
+static int lastRawN = 0;
 
 // Edge time: cycle counter if it works (exact), else micros() (30 us steps).
 static inline uint32_t stamp() { return cycOk ? DWT->CYCCNT : micros(); }
 static inline uint32_t ticksPerUs() { return cycOk ? cyclesPerUs : 1; }
 
+#ifndef IR_RECV_CARRIER
+#define IR_RECV_CARRIER 0
+#endif
+#ifndef IR_CARRIER_JOIN_US
+#define IR_CARRIER_JOIN_US 120
+#endif
+
 static void onEdge() {
   if (nEdges < IR_CAPTURE_EDGES) edges[nEdges++] = stamp();  // extra edges (held button) are ignored
+}
+
+// Carrier-out receiver (TSMP98000/96000): one falling edge per carrier cycle. Rebuild the bursts on the
+// fly (edges[] gets burst start, burst end, start, end... like a demodulating receiver's edges) and add
+// up the cycle lengths to measure the carrier.
+static volatile bool inBurst = false;
+static volatile uint32_t lastPulse = 0, periodSum = 0, periodN = 0, joinTicks = 0;
+static void onPulse() {
+  uint32_t t = stamp();
+  if (!inBurst) {
+    if (nEdges < IR_CAPTURE_EDGES - 1) edges[nEdges++] = t;
+    inBurst = true;
+  } else {
+    uint32_t dt = t - lastPulse;
+    if (dt > joinTicks) {                         // a space: close the burst one carrier cycle after its last pulse
+      uint32_t per = periodN ? periodSum / periodN : 0;
+      if (nEdges < IR_CAPTURE_EDGES - 1) { edges[nEdges++] = lastPulse + per; edges[nEdges++] = t; }
+    } else if (periodN < 4000) {
+      periodSum += dt;
+      periodN++;
+    }
+  }
+  lastPulse = t;
+}
+uint16_t measuredKhz() {                          // 0 = not measured (demodulating receiver)
+  if (!IR_RECV_CARRIER || periodN < 20 || !periodSum) return 0;
+  uint32_t per = periodSum / periodN;             // ticks per cycle
+  return (uint16_t)((ticksPerUs() * 1000UL + per / 2) / per);
+}
+const char* receiverInfo() {
+  return IR_RECV_CARRIER ? "carrier-out (TSMP98000/96000), any carrier" : "demodulating (VS1838B/TSOP), 38 kHz";
 }
 
 // Stay out of EM2 while listening (the cycle counter stops there, and waking
@@ -651,7 +690,9 @@ void startLearn() {
 #endif
   holdAwake(true);
   nEdges = 0;
-  attachInterrupt(digitalPinToInterrupt(PIN_IR_RECV), onEdge, CHANGE);
+  inBurst = false; periodSum = periodN = 0; joinTicks = (uint32_t)IR_CARRIER_JOIN_US * ticksPerUs();
+  if (IR_RECV_CARRIER) attachInterrupt(digitalPinToInterrupt(PIN_IR_RECV), onPulse, FALLING);
+  else attachInterrupt(digitalPinToInterrupt(PIN_IR_RECV), onEdge, CHANGE);
   state = kWaiting;
   learnStart = millis();
 #else
@@ -682,20 +723,27 @@ LearnState pollLearn(IrCode& out) {
   if (state == kCapturing) {
     noInterrupts();
     int n = nEdges;
-    uint32_t last = n ? edges[n - 1] : 0;
+    uint32_t last = IR_RECV_CARRIER ? lastPulse : (n ? edges[n - 1] : 0);
     interrupts();
-    if (n >= IR_CAPTURE_EDGES || stamp() - last > (uint32_t)IR_END_GAP_US * ticksPerUs()) {
+    if (n >= IR_CAPTURE_EDGES - 1 || stamp() - last > (uint32_t)IR_END_GAP_US * ticksPerUs()) {
       stopLearn();
+      if (IR_RECV_CARRIER && inBurst && n < IR_CAPTURE_EDGES) {   // close the last burst
+        uint32_t per = periodN ? periodSum / periodN : 0;
+        edges[n++] = lastPulse + per;
+      }
       int nd = n - 1;
+      const int32_t excess = IR_RECV_CARRIER ? 0 : IR_MARK_EXCESS_US;  // a demodulating receiver stretches marks
       for (int i = 0; i < nd; i++) {
         int32_t d = (int32_t)((edges[i + 1] - edges[i]) / ticksPerUs());
-        d += (i % 2 == 0) ? -IR_MARK_EXCESS_US : IR_MARK_EXCESS_US;  // receiver stretches marks
+        d += (i % 2 == 0) ? -excess : excess;
         raw[i] = (uint16_t)(d < 1 ? 1 : (d > 65535 ? 65535 : d));
       }
+      lastRawN = nd;
       if (nd < 8) state = kTimeout;
       else if (!decode(raw, nd, IR_CARRIER_KHZ, out)) state = kUnsupported;
       else {
-        out.khz = carrierFor(out);
+        uint16_t k = measuredKhz();
+        out.khz = (k >= 20 && k <= 60) ? k : carrierFor(out);   // the remote's real carrier when we could measure it
         state = kDone;
       }
     }
@@ -703,6 +751,14 @@ LearnState pollLearn(IrCode& out) {
   LearnState s = state;
   if (s == kDone || s == kTimeout || s == kUnsupported) state = kIdle;
   return s;
+}
+
+// The last capture as text, for LEARN's diagnostics: "<n> pulses, <khz> kHz: 9000 4500 560 ..." (first 24).
+const char* lastCaptureInfo() {
+  static char buf[200];
+  int p = snprintf(buf, sizeof(buf), "%d durations, %u kHz:", lastRawN, (unsigned)measuredKhz());
+  for (int i = 0; i < lastRawN && i < 24 && p < (int)sizeof(buf) - 8; i++) p += snprintf(buf + p, sizeof(buf) - p, " %u", raw[i]);
+  return buf;
 }
 
 }  // namespace ir

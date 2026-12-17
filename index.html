@@ -1,366 +1,438 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Wand Workshop</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=EB+Garamond:ital@0;1&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="app/style.css?v=23" />
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wand v2 Test Bench</title>
+<style>
+  :root { --bg:#0e0b16; --ink:#ece6f6; --muted:#9a90ad; --gold:#e3bd62; --ok:#7cc38a; --bad:#e0705e; --line:#2c2440; --card:#151021; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, sans-serif; }
+  header { display:flex; gap:10px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; position:sticky; top:0; background:var(--bg); z-index:2; }
+  h1 { font-size:18px; margin:0 8px 0 0; color:var(--gold); font-weight:600; }
+  main { display:grid; grid-template-columns:repeat(auto-fit, minmax(360px, 1fr)); gap:14px; padding:14px; max-width:1300px; margin:auto; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; min-width:0; }
+  section.wide { grid-column:1 / -1; }
+  h2 { font-size:15px; margin:0 0 8px; color:var(--gold); font-weight:600; }
+  button, select, input { background:#2a2140; color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:5px 10px; font:inherit; }
+  button { cursor:pointer; } button.primary { background:var(--gold); color:#1a1408; border-color:var(--gold); font-weight:600; }
+  button.small { padding:2px 8px; font-size:13px; } button:disabled { opacity:.45; cursor:default; }
+  input[type=text], input[type=number] { width:100%; }
+  table { width:100%; border-collapse:collapse; font-size:14px; } td, th { padding:4px 6px; border-bottom:1px solid var(--line); text-align:left; vertical-align:middle; }
+  th { color:var(--muted); font-weight:400; font-size:12px; text-transform:uppercase; letter-spacing:.05em; }
+  .muted { color:var(--muted); } .ok { color:var(--ok); } .bad { color:var(--bad); }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:3px 12px; font-size:14px; } .kv dt { color:var(--muted); } .kv dd { margin:0; font-family:ui-monospace, Menlo, monospace; }
+  pre { background:#07050c; border-radius:8px; padding:8px; height:300px; overflow:auto; font-size:12px; margin:0; white-space:pre-wrap; }
+  .big { font-size:30px; font-weight:600; min-height:44px; } a { color:var(--gold); }
+  main[hidden] { display:none; }
+  main.frame { display:block; padding:0; max-width:none; }
+  main.frame[hidden] { display:none; }
+  main.frame iframe { width:100%; height:calc(100vh - 60px); border:0; display:block; }
+  nav.tabs button { background:none; border:none; color:var(--muted); padding:6px 10px; border-bottom:2px solid transparent; border-radius:0; }
+  nav.tabs button.on { color:var(--ink); border-bottom-color:var(--gold); }
+  #ring circle { cursor:pointer; stroke:#ffffff30; stroke-width:2; }
+  label.set { display:grid; grid-template-columns:90px 1fr 50px; gap:8px; align-items:center; margin:4px 0; }
+</style>
 </head>
 <body>
-  <header>
-    <div class="brand">
-      <span class="logo" aria-hidden="true">✦</span>
-      <div>
-        <h1 data-i18n>Wand Workshop</h1>
-        <p id="status" class="muted">No wand connected</p>
-      </div>
+<header>
+  <h1>✦ Wand v2 Test Bench</h1>
+  <button id="connect" class="primary">Connect wand</button>
+  <span id="status" class="muted">No wand connected</span>
+  <nav class="tabs"><button data-tab="wand" class="on">Wand</button><button data-tab="light">Light</button><button data-tab="calibrate">Calibrate</button><button data-tab="record">Record</button></nav>
+  <span style="flex:1"></span>
+</header>
+<main id="tab-wand">
+  <section>
+    <h2>Wand</h2>
+    <dl class="kv" id="info"><dt>firmware</dt><dd>—</dd></dl>
+    <div class="row">
+      <button data-cmd="HELLO">Refresh</button><button data-cmd="BAT">Battery</button><button data-cmd="LINKLOG">Link log</button>
+      <button data-cmd="SLEEP">Sleep now</button><button id="reset">Factory reset</button>
     </div>
-    <div class="header-actions">
-      <select class="lang-pick" aria-label="Language" data-i18n-title="Language"></select>
-      <button id="connectBtn" data-i18n>Release wand</button>
+  </section>
+
+  <section>
+    <h2>Last spell</h2>
+    <div class="big" id="spell">—</div>
+    <div class="muted" id="spellInfo">Hold still (wait for the blink), then draw a spell.</div>
+    <div class="row"><label><input type="checkbox" id="practice"> Practice: recognise, don't send codes</label></div>
+  </section>
+
+  <section>
+    <h2>Settings</h2>
+    <label class="set">Sensitivity <input type="range" id="s-sens" min="1" max="10"><span id="v-sens"></span></label>
+    <label class="set">Sleep (s) <input type="range" id="s-sleep" min="20" max="600" step="10"><span id="v-sleep"></span></label>
+    <label class="set">Volume <input type="range" id="s-volume" min="0" max="100" step="5"><span id="v-volume"></span></label>
+    <label class="set">Light <input type="range" id="s-light" min="0" max="100" step="5"><span id="v-light"></span></label>
+    <label class="set">Motor <input type="checkbox" id="s-motor"><span></span></label>
+    <div class="row"><span class="muted">Name</span><input type="text" id="s-name" style="width:160px" maxlength="15" placeholder="Wand-Phoenix"><button id="setName">Rename</button></div>
+  </section>
+
+  <section>
+    <h2>Effects</h2>
+    <div class="row" id="fx"></div>
+  </section>
+
+  <section class="wide">
+    <h2>Spells → codes</h2>
+    <table id="bind"><thead><tr><th>Spell</th><th>How</th><th>Sends</th><th>Seen</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section class="wide">
+    <h2>IR codes</h2>
+    <table id="codes"><thead><tr><th>#</th><th>Name</th><th>kHz</th><th>Length</th><th>Then</th><th></th></tr></thead><tbody></tbody></table>
+    <p class="muted" id="learnMsg"></p>
+  </section>
+
+  <section>
+    <h2>Add a code</h2>
+    <div class="row">
+      <select id="pSlot"></select>
+      <select id="pProto"><option value="nec">NEC (hex)</option><option value="samsung">Samsung32 (hex)</option><option value="rca">RCA (hex)</option><option value="sony">Sony 12 (cmd,addr)</option><option value="raw">Raw (kHz; µs,µs,…)</option></select>
     </div>
-  </header>
+    <div class="row"><input type="text" id="pName" placeholder="name, e.g. TV-Power" style="width:45%"><input type="text" id="pValue" placeholder="20DF10EF" style="width:50%"></div>
+    <div class="row"><button id="pTry">Try (send once)</button><button id="pSave" class="primary">Save to slot</button></div>
+    <p class="muted" style="margin:0">Hex codes as tools/IrDump prints them. Toys: B0CACACA toggle, B0CA6A70 knight hit, B0CAFE00 heal, B0CAEFEC effect.</p>
+  </section>
 
-  <nav class="tabs" role="tablist">
-    <button role="tab" data-tab="live" aria-selected="true" data-i18n>Home</button>
-    <button role="tab" data-tab="spells" data-i18n>Spells</button>
-    <button role="tab" data-tab="devices" data-i18n>Devices</button>
-    <button role="tab" data-tab="knight" data-i18n>Knight</button>
-    <button role="tab" data-tab="training" data-i18n>Wizard</button>
-    <button role="tab" data-tab="settings" data-i18n>Settings</button>
-    <button role="tab" data-tab="codes" data-i18n>IR codes</button>
-    <button role="tab" data-tab="log" data-i18n>Log</button>
-    <button role="tab" data-tab="god" id="godTabBtn" hidden>⚡ God mode</button>
-  </nav>
+  <section>
+    <h2>Link log</h2>
+    <div class="row"><input type="text" id="cmd" placeholder="type a command, Enter" style="flex:1"><label><input type="checkbox" id="showR"> R lines</label></div>
+    <pre id="log"></pre>
+  </section>
+</main>
+<main id="tab-calibrate" class="frame" hidden><iframe data-src="calibrate.html" title="Calibrate"></iframe></main>
+<main id="tab-record" class="frame" hidden><iframe data-src="record.html" title="Record"></iframe></main>
+<main id="tab-light" hidden>
+  <section>
+    <h2>One LED at a time</h2>
+    <p class="muted" style="margin-top:0">Click an LED to light it alone. Needs the test firmware (<code>RING</code>, <code>SET chip</code>, <code>SET leds</code>). If the colours or positions are wrong, try another ring type. Colours are scaled by the brightness below (capped very low: the ring runs from a pin).</p>
+    <div class="row"><span class="muted">Ring type</span>
+      <select id="ringChip"><option value="grb">WS2812B / NeoPixel (GRB, 3 bytes)</option><option value="grbw">SK6812 RGBW (4 bytes)</option><option value="grb16">WS2816 (16-bit, 6 bytes)</option></select>
+      <span class="muted">LEDs</span><input type="number" id="ringLeds" min="1" max="16" value="8" style="width:64px"></div>
+    <svg id="ring" viewBox="0 0 220 220" style="width:100%;max-width:320px;display:block;margin:8px auto"></svg>
+    <div class="row"><span class="muted">Colour</span><input type="color" id="ledColor" value="#ff6a00">
+      <span id="presets"></span></div>
+    <div class="row"><span class="muted">For</span><select id="ledMs"><option>500</option><option selected>1500</option><option>3000</option><option>10000</option></select><span class="muted">ms</span>
+      <button id="walk">Walk the ring</button><button id="ringOff">All off</button></div>
+    <p class="muted" id="walkMsg" style="margin:0"></p>
+  </section>
+  <section>
+    <h2>First use (what the app will ask, once)</h2>
+    <p class="muted" style="margin-top:0">Two short steps, done once when the wand is named. The wand takes each reading itself when it has been still for a moment (15 s to do it), then plays the "learned" sound and light.</p>
+    <ol class="muted" style="margin:0 0 8px 18px;padding:0">
+      <li><button class="small" id="calUp">Point the tip at the sky</button> and hold still. (Tells the wand which way is along it.)</li>
+      <li><button class="small" id="calRing">Light on top</button> one LED lights: turn the wand until it is on top, hold it level and still. (Tells it where LED 0 is.)</li>
+      <li>Check: <button class="small" id="upOn">Show the top LED (10 s)</button> and roll the wand slowly; the lit LED should stay on top.</li>
+    </ol>
+    <p class="muted" style="margin:0 0 6px">Once per build, not for users: if the top LED moves the wrong way when you roll, light LED 2, turn it to the top and press <button class="small" id="cal2">LED 2 is on top</button>.</p>
+    <p class="muted" id="calMsg" style="margin:0"></p>
+  </section>
+  <section>
+    <h2>Effects</h2>
+    <p class="muted" style="margin-top:0">Each wand effect (sound, light and buzz together). Ready and cast light gold, error red, learned green, low battery amber, on the LED facing up.</p>
+    <div class="row" id="fx2"></div>
+    <label class="set">Brightness <input type="range" id="s-light2" min="0" max="100" step="5"><span id="v-light2"></span></label>
+    <label class="set">Volume <input type="range" id="s-volume2" min="0" max="100" step="5"><span id="v-volume2"></span></label>
+    <label class="set">Motor <input type="checkbox" id="s-motor2"><span></span></label>
+  </section>
+</main>
 
-  <!-- A known wand: the app reconnects by itself (no Summon window) -->
-  <div id="reconnectBar" class="reconnect-bar" hidden>
-    <span class="sigil small-sigil" aria-hidden="true">✦</span>
-    <span id="reconnectMsg"></span>
-    <span class="grow"></span>
-    <select id="otherWands" hidden aria-label="Wand" data-i18n-title="Wand"></select>
-    <button id="newWandBtn" class="small" data-i18n>Connect to a new wand</button>
-  </div>
+<script>
+// Wand v2 protocol: docs/MagicWand-v2.md §5. ?demo = a pretend wand that answers like v2.
+const NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e', RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e', TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+const SPELLS = [['ZigZag', 'left-right-left'], ['CircleCW', 'circle, clockwise'], ['CircleCCW', 'circle, anticlockwise'],
+  ['Strike', 'tip up, hit down at the target'], ['Attack', 'fencing: wind the tip back slowly across your chest, then snap it back at the target'], ['Lunge', 'twist + push forward (sword)'], ['Hook', 'up-left, then point down']];
+const FX = ['wake', 'ready', 'cast', 'error', 'learned', 'lowbat', 'buzz'];
+const DEMO = new URLSearchParams(location.search).has('demo');
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let link = null, info = null, seen = {};
 
-  <main>
-    <!-- TRAINING ---------------------------------------------------------->
-    <section id="tab-training" class="tab" hidden>
-      <div class="card wizard-stage">
-        <div class="wizard-figure"><img id="wizImg" alt="The wizard" data-i18n-alt="The wizard" /></div>
-        <div class="wizard-talk">
-          <div class="speech"><p id="wizSay"></p></div>
-          <div id="trainArea" class="train-area"></div>
-          <div class="row wizard-controls">
-            <button id="wizVoice" class="small"></button>
-          </div>
-        </div>
-      </div>
-    </section>
+// ---------------------------------------------------------------- IR encoders (same as the firmware's factory codes)
+const PD = { nec: [38, 9000, 4500, 560, 1690, 560, 40000, 1], samsung: [38, 4500, 4500, 560, 1690, 560, 47000, 1], rca: [38, 4000, 4000, 500, 2000, 1000, 8000, 2] };
+function fromHex(proto, hex) {
+  const [khz, hm, hs, mark, one, zero, gap, reps] = PD[proto], d = [];
+  const bits = [...hex.replace(/^0x/i, '')].flatMap((c) => { const v = parseInt(c, 16); return [3, 2, 1, 0].map((k) => (v >> k) & 1); });
+  for (let r = 0; r < reps; r++) { if (r) d.push(gap); d.push(hm, hs); for (const b of bits) d.push(mark, b ? one : zero); d.push(mark); }
+  return { khz, d };
+}
+function sony12(cmd, addr) {
+  const bits = [...Array(7)].map((_, i) => (cmd >> i) & 1).concat([...Array(5)].map((_, i) => (addr >> i) & 1));
+  const frame = [2400]; for (const b of bits) frame.push(600, b ? 1200 : 600);
+  const len = frame.reduce((a, b) => a + b, 0), d = [];
+  for (let r = 0; r < 3; r++) { if (r) d.push(45000 - len); d.push(...frame); }
+  return { khz: 40, d };
+}
+function buildCode() {
+  const p = $('#pProto').value, v = $('#pValue').value.trim();
+  if (p === 'sony') { const [c, a] = v.split(',').map(Number); return sony12(c, a ?? 1); }
+  if (p === 'raw') { const [k, ds] = v.split(';'); return { khz: +k, d: ds.split(',').map(Number) }; }
+  if (!/^(0x)?[0-9a-f]+$/i.test(v)) throw new Error('hex like 20DF10EF');
+  return fromHex(p, v);
+}
 
-    <!-- LIVE -------------------------------------------------------------->
-    <section id="tab-live" class="tab">
-      <div class="card">
-        <div class="card-head">
-          <h2 data-i18n>Motion</h2>
-          <div class="legend">
-            <span class="k1" data-i18n>tip right</span><span class="k2" data-i18n>tip up</span>
-            <span class="k3" data-i18n>twist</span><span class="k4" data-i18n>thrust</span>
-          </div>
-        </div>
-        <canvas id="plot" height="220"></canvas>
-        <p class="muted small" data-i18n>These four signals are the same whichever way you grip the wand.</p>
-      </div>
-      <div class="grid2">
-        <div class="card">
-          <h2 data-i18n>Last spell</h2>
-          <div id="lastCast" class="last-cast muted" data-i18n>Wave the wand…</div>
-          <p class="hint" data-i18n>Before every spell: hold the wand still and centred, pointing at the device.</p>
-        </div>
-        <div class="card">
-          <h2 data-i18n>Recent moves</h2>
-          <ol id="history" class="history"></ol>
-        </div>
-      </div>
-    </section>
+// ---------------------------------------------------------------- links
+class BleLink {
+  constructor() { this.q = Promise.resolve(); this.buf = ''; }
+  async open(onLine, onClose) {
+    this.dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'Wand' }, { services: [NUS] }], optionalServices: [NUS] });
+    this.dev.addEventListener('gattserverdisconnected', onClose);
+    const svc = await (await this.dev.gatt.connect()).getPrimaryService(NUS);
+    this.rx = await svc.getCharacteristic(RX);
+    const tx = await svc.getCharacteristic(TX);
+    tx.addEventListener('characteristicvaluechanged', (e) => {
+      this.buf += new TextDecoder().decode(e.target.value);
+      let i; while ((i = this.buf.indexOf('\n')) >= 0) { const l = this.buf.slice(0, i).trim(); this.buf = this.buf.slice(i + 1); if (l) onLine(l); }
+    });
+    await tx.startNotifications();
+    this.name = this.dev.name;
+  }
+  send(line) {
+    const b = new TextEncoder().encode(line + '\n');
+    this.q = this.q.then(async () => { for (let i = 0; i < b.length; i += 180) await this.rx.writeValueWithResponse(b.slice(i, i + 180)); })
+      .catch(async () => { for (let i = 0; i < b.length; i += 20) await this.rx.writeValueWithResponse(b.slice(i, i + 20)); });
+  }
+  close() { this.dev?.gatt.connected && this.dev.gatt.disconnect(); }
+}
+class DemoLink {   // answers like firmware 2.0.0
+  async open(onLine, onClose) {
+    this.on = onLine; this.onClose = onClose; this.name = 'Wand-DEMO';
+    const fh = (h) => fromHex('nec', h);
+    this.s = { name: 'Wand-DEMO', sens: 5, sleep: 60, volume: 80, light: 60, motor: 1, axis: [0, 1, 0], bind: { ZigZag: 1, CircleCW: 0, CircleCCW: 0, Strike: 3, Attack: -1, Lunge: -1, Hook: 2 },
+      codes: Array.from({ length: 12 }, () => null) };
+    const put = (i, n, c, x = -1) => (this.s.codes[i] = { n, k: c.khz, d: c.d, x });
+    put(0, 'Toggle', fh('B0CACACA')); put(1, 'KnightHit', fh('B0CA6A70')); put(2, 'KnightHeal', fh('B0CAFE00'));
+    put(3, 'TV-RCA', fromHex('rca', 'F2A0D5'), 4); put(4, 'TV-Samsung', fromHex('samsung', 'E0E040BF'), 5); put(5, 'TV-LG', fh('20DF10EF'), 6); put(6, 'TV-Sony', sony12(21, 1));
+    this.emit('BOOT Wand-DEMO 2.0.0 reset');
+    this.timer = setInterval(() => {   // a pretend spell now and then
+      const sp = SPELLS[Math.floor(Math.random() * SPELLS.length)][0];
+      this.emit('READY');
+      setTimeout(() => { this.emit(`SPELL ${sp} - path=60 turn=0 roll=0 thrust=0.00`); if (!this.practice && this.s.bind[sp] >= 0) this.emit(`CAST ${sp} ${this.s.bind[sp]} 1`); }, 900);
+    }, 6000);
+  }
+  emit(l) { setTimeout(() => this.on(l), 30); }
+  send(line) {
+    const [cmd, a1, a2, ...rest] = line.split(' '), s = this.s;
+    const i = +a1, ok = (t) => this.emit('OK ' + t);
+    switch (cmd) {
+      case 'HELLO': return this.emit('INFO ' + JSON.stringify({ name: s.name, fw: '2.0.0-demo', uid: '0000DEMO0000BEEF', bat: 76, volts: 3.92, axis: s.axis, sens: s.sens, sleep: s.sleep, volume: s.volume, light: s.light, motor: s.motor, bind: s.bind,
+        codes: s.codes.map((c) => (c ? { n: c.n, k: c.k, l: c.d.length, x: c.x } : { n: '', k: 0, l: 0, x: -1 })) }));
+      case 'BAT': return this.emit('BAT 76 3.92');
+      case 'PRACTICE': this.practice = a1 === '1'; return ok('PRACTICE ' + a1);
+      case 'STREAM': return ok('STREAM ' + a1);
+      case 'SET': if (a1 === 'chip') s.chip = a2; else if (a1 === 'name') s.name = a2; else if (a1 === 'axis') s.axis = [a2, ...rest].map(Number); else s[a1] = +a2; return ok(`SET ${a1} ${a2}`);
+      case 'BIND': s.bind[a1] = a2 === '-' ? -1 : +a2; return ok(`BIND ${a1} ${a2}`);
+      case 'CODE': s.codes[i] = { n: rest[0], k: +a2, d: rest[1].split(',').map(Number), x: -1 }; return ok(`CODE ${i} ${s.codes[i].d.length}`);
+      case 'CHAIN': if (!s.codes[i]) return this.emit('ERR CHAIN'); s.codes[i].x = a2 === '-' ? -1 : +a2; return ok(`CHAIN ${i} ${s.codes[i].x}`);
+      case 'CCLR': s.codes[i] = null; return ok('CCLR ' + i);
+      case 'SEND': return s.codes[i] ? ok('SEND ' + i) : this.emit('ERR SEND empty');
+      case 'TRY': return ok('TRY');
+      case 'DUMPC': return s.codes[i] ? this.emit(`CODE ${i} ${s.codes[i].k} ${s.codes[i].n} ${s.codes[i].d.join(',')}`) : this.emit('ERR DUMPC empty');
+      case 'LEARN': ok('LEARN ' + i); return setTimeout(() => { s.codes[i] = { n: a2 || 'Learned', k: 38, d: fromHex('nec', '20DF40BF').d, x: -1 }; this.emit(`LEARN ${i} ok 38 67`); }, 1500);
+      case 'TEST': return ok('TEST ' + a1);
+      case 'CAL': ok('CAL ' + a1); return a1 === 'off' ? 0 : setTimeout(() => this.emit(a1 === 'up' ? 'CAL up ok 0.012 0.998 -0.051' : 'CAL ring ok'), 2000);
+      case 'LINKLOG': return this.emit('LINKLOG 0 at 95s: 0x1008 supervision timeout: radio lost (range, body, or the wand stopped answering) | up 80s, signal -78 dBm, page sent 12 (last 4100 ms before), wand sent 940, dropped 3, stall 9 ms, interval 30.00 ms, timeout 4000 ms');
+      case 'RING': return a1 === 'off' ? ok('RING off') : a1 === 'up' ? ok('RING up (LED 0 now)') : ok(`RING ${a1} ${a2} ${rest[0] || 1500}`);
+      case 'RINGCAL': return a1 === '0' || s.ringcal ? ((s.ringcal = 1), ok(`RINGCAL ${a1} dir 1`)) : this.emit('ERR RINGCAL: do LED 0 first');
+      case 'SLEEP': this.emit('SLEEP requested'); return setTimeout(() => this.close(), 200);
+      case 'RESET': return ok('RESET');
+      default: return this.emit('ERR unknown ' + cmd);
+    }
+  }
+  close() { clearInterval(this.timer); this.onClose(); }
+}
 
-    <!-- SPELLS ------------------------------------------------------------>
-    <section id="tab-spells" class="tab" hidden>
-      <div class="card intro scene-wands">
-        <h2 data-i18n>Your spells</h2>
-        <div id="mySpells" class="my-spells"></div>
-      </div>
-      <div class="card">
-        <h2 data-i18n>Learn a new spell</h2>
-        <p class="muted small" data-i18n>Each one is easy to do and easy for the wand to tell apart from the others. Directions are from your point of view: "up" is toward the ceiling, "right" is to your right while you point at the device.</p>
-        <div id="moreSpells" class="more-spells"></div>
-      </div>
-      <div class="card form">
-        <h2 data-i18n>Create your own spell</h2>
-        <div class="row"><input id="customName" maxlength="15" placeholder="Name, e.g. Lumos" data-i18n-placeholder="Name, e.g. Lumos" />
-          <button id="customBtn" class="primary" data-i18n>Create</button></div>
-        <p id="customHint" class="hint"></p>
-      </div>
-    </section>
+// ---------------------------------------------------------------- connection
+function log(t) {
+  if (t.startsWith('<< R ') && !$('#showR').checked) return;
+  const el = $('#log'); el.textContent = (el.textContent + t + '\n').split('\n').slice(-300).join('\n'); el.scrollTop = el.scrollHeight;
+}
+function send(line) { if (!link) return; log('>> ' + line); link.send(line); }
+// The Calibrate and Record tabs are calibrate.html and record.html in frames, sharing this page's link.
+window.wandBridge = { listeners: new Set(), send: (l) => send(l), connected: () => !!link };
+const connected = (on) => document.querySelectorAll('main button, main input, main select').forEach((e) => (e.disabled = !on));
+connected(false);
 
-    <!-- DEVICES ----------------------------------------------------------->
-    <section id="tab-devices" class="tab" hidden>
-      <div id="deviceList"></div>
-      <button id="addDeviceBtn" class="primary" data-i18n>+ Add another device</button>
-    </section>
+$('#connect').onclick = async () => {
+  if (link) { link.close(); return; }
+  try {
+    const l = DEMO ? new DemoLink() : new BleLink();
+    await l.open(onLine, () => { link = null; info = null; frameTabs.forEach((t) => $('#tab-' + t + ' iframe').contentWindow?.postMessage('wand-link-off', '*')); log('-- disconnected at ' + new Date().toLocaleTimeString() + ' (reconnect: the wand tells why in LINKLOG)'); $('#status').textContent = 'Disconnected'; $('#connect').textContent = 'Connect wand'; connected(false); });
+    link = l;
+    $('#connect').textContent = 'Disconnect';
+    $('#status').textContent = 'Connected to ' + l.name;
+    connected(true);
+    send('HELLO');
+    setTimeout(() => send('LINKLOG'), 600);   // why the last links closed (test firmware)
+  } catch (e) { if (e.name !== 'NotFoundError') $('#status').textContent = 'Could not connect: ' + e.message; }
+};
 
-    <!-- KNIGHT ------------------------------------------------------------>
-    <section id="tab-knight" class="tab" hidden>
-      <div id="knightArea"></div>
-    </section>
+function onLine(l) {
+  wandBridge.listeners.forEach((f) => { try { f(l); } catch (e) { console.error(e); } });
+  log('<< ' + l);
+  if (l.startsWith('INFO ')) {
+    try { info = JSON.parse(l.slice(5)); } catch { return; }
+    if (!/^2\./.test(info.fw)) { $('#status').innerHTML = `<span class="bad">${esc(info.name)}: firmware ${esc(info.fw)} is not v2. Use the v1 test bench (_old/web-v1/index.html).</span>`; return; }
+    render();
+  } else if (l.startsWith('BAT ')) {
+    const [, p, v] = l.split(' '); if (info) { info.bat = +p; info.volts = +v; renderInfo(); }
+  } else if (/^CAL (up|ring) (ok|timeout)/.test(l)) {
+    $('#calMsg').textContent = l.includes('ok') ? (l.startsWith('CAL up') ? 'Got it: the wand knows which way is along it. Now step 2.' : 'Got it: the wand knows where LED 0 is. Check with step 3.') : 'Timed out: it needs to be still for a moment. Try again.';
+    if (l.includes('ok')) send('HELLO');
+  } else if (l === 'READY') {
+    $('#spellInfo').textContent = 'Ready: draw a spell';
+  } else if (l.startsWith('SPELL ')) {
+    const [, name, legs, ...rest] = l.split(' ');
+    $('#spell').textContent = name === '?' ? '? (not a spell)' : name;
+    $('#spellInfo').textContent = `legs ${legs} · ${rest.join(' · ')}`;
+    if (name !== '?') { seen[name] = (seen[name] || 0) + 1; renderBind(); }
+  } else if (l.startsWith('CAST ')) {
+    const [, name, slot, sent] = l.split(' ');
+    $('#spellInfo').textContent += sent === '1' ? ` · sent code ${slot}` : ' · no code bound';
+  } else if (l.startsWith('LEARN ')) {
+    const [, slot, res, khz, n] = l.split(' ');
+    $('#learnMsg').innerHTML = res === 'ok' ? `<span class="ok">Learned into slot ${slot}: ${khz} kHz, ${n} durations.</span>` : `<span class="bad">Nothing received in 10 s (slot ${slot}).</span>`;
+    send('HELLO');
+  } else if (/^OK (CODE|CCLR|CHAIN|BIND|RESET)/.test(l)) {
+    send('HELLO');
+  } else if (l.startsWith('OK SET name')) {
+    $('#status').textContent = 'Renamed: the wand restarts. Connect again.';
+  }
+}
 
-    <!-- CODES ------------------------------------------------------------->
-    <section id="tab-codes" class="tab" hidden>
-      <div class="card intro">
-        <h2 data-i18n>IR codes</h2>
-        <p class="muted" data-i18n>Two ways to fill a slot: <b>Learn</b> copies a button from your own remote (hold it near the wand's tip; works for air conditioners too), or <b>Library</b> picks a known code by device and brand.</p>
-      </div>
-      <div id="codeList" class="code-list"></div>
-    </section>
+// ---------------------------------------------------------------- rendering
+function renderInfo() {
+  const a = info.axis.map((x) => (+x).toFixed(2)).join(', ');
+  $('#info').innerHTML = [['name', info.name], ['firmware', info.fw], ['battery', `${info.bat}% · ${info.volts} V`], ['uid', info.uid], ['wand axis', `[${a}]`], ['last start', info.boot || '—'], ['asleep check', info.poll ? info.poll + ' ms' : '—']]
+    .map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('');
+}
+const slotLabel = (i) => { const c = info.codes[i]; return c && c.k ? `${i} · ${c.n}` : `${i} · (empty)`; };
+function renderBind() {
+  if (!info) return;
+  $('#bind tbody').innerHTML = SPELLS.map(([n, how]) => {
+    const cur = info.bind[n] ?? -1;
+    const opts = [`<option value="-">— nothing —</option>`, ...info.codes.map((c, i) => `<option value="${i}" ${i === cur ? 'selected' : ''} ${c.k ? '' : 'disabled'}>${esc(slotLabel(i))}</option>`)].join('');
+    return `<tr><td><b>${n}</b></td><td class="muted">${how}</td><td><select data-bind="${n}">${opts}</select></td><td>${seen[n] || 0}</td></tr>`;
+  }).join('');
+  document.querySelectorAll('[data-bind]').forEach((s) => (s.onchange = () => send(`BIND ${s.dataset.bind} ${s.value}`)));
+}
+function renderCodes() {
+  $('#codes tbody').innerHTML = info.codes.map((c, i) => {
+    const has = c.k > 0;
+    const next = [`<option value="-">—</option>`, ...info.codes.map((o, j) => (j !== i && o.k ? `<option value="${j}" ${j === c.x ? 'selected' : ''}>${j} · ${esc(o.n)}</option>` : ''))].join('');
+    return `<tr><td>${i}</td><td>${has ? esc(c.n) : '<span class="muted">empty</span>'}</td><td>${has ? c.k : ''}</td><td>${has ? c.l : ''}</td>
+      <td>${has ? `<select data-chain="${i}">${next}</select>` : ''}</td>
+      <td style="white-space:nowrap">${has ? `<button class="small" data-send="${i}">Send</button> <button class="small" data-dump="${i}">Dump</button> <button class="small" data-clr="${i}">Clear</button>` : ''}
+      <button class="small" data-learn="${i}">Learn</button></td></tr>`;
+  }).join('');
+  document.querySelectorAll('[data-send]').forEach((b) => (b.onclick = () => send('SEND ' + b.dataset.send)));
+  document.querySelectorAll('[data-dump]').forEach((b) => (b.onclick = () => send('DUMPC ' + b.dataset.dump)));
+  document.querySelectorAll('[data-clr]').forEach((b) => (b.onclick = () => confirmed(`Clear code ${b.dataset.clr}?`) && send('CCLR ' + b.dataset.clr)));
+  document.querySelectorAll('[data-chain]').forEach((s) => (s.onchange = () => send(`CHAIN ${s.dataset.chain} ${s.value}`)));
+  document.querySelectorAll('[data-learn]').forEach((b) => (b.onclick = () => {
+    const name = (prompt('Name for this code (letters, digits, -):', 'Learned') || 'Learned').replace(/[^A-Za-z0-9-]/g, '').slice(0, 15) || 'Learned';
+    send(`LEARN ${b.dataset.learn} ${name}`);
+    $('#learnMsg').textContent = `Point the remote at the wand's tip and press its button (10 s)…`;
+  }));
+  $('#pSlot').innerHTML = info.codes.map((c, i) => `<option value="${i}">${esc(slotLabel(i))}</option>`).join('');
+}
+const SETS = ['sens', 'sleep', 'volume', 'light'];
+function renderSettings() {
+  for (const k of SETS) { $('#s-' + k).value = info[k]; $('#v-' + k).textContent = info[k]; }
+  $('#s-motor').checked = !!info.motor;
+  for (const k of ['light', 'volume']) { $(`#s-${k}2`).value = info[k]; $(`#v-${k}2`).textContent = info[k]; }
+  $('#s-motor2').checked = !!info.motor;
+  if (info.chip) { $('#ringChip').value = info.chip; LEDS = info.leds || 8; $('#ringLeds').value = LEDS; drawRing(); }
+}
+function render() { renderInfo(); renderBind(); renderCodes(); renderSettings(); connected(true); }
+const confirmed = (q) => DEMO || confirm(q);
 
-    <!-- SETTINGS ---------------------------------------------------------->
-    <section id="tab-settings" class="tab" hidden>
-      <div class="card form">
-        <h2 data-i18n>Your wand</h2>
-        <label><span data-i18n>Your name</span>
-          <div class="row"><input id="ownerName" maxlength="24" /><button id="ownerBtn" data-i18n>Save</button></div>
-        </label>
-        <label><span data-i18n>Name</span>
-          <div class="row"><span class="muted">Wand-</span><input id="wandName" maxlength="11" placeholder="XXXX" />
-            <button id="renameBtn" data-i18n>Rename</button></div>
-          <span class="hint" data-i18n>Letters, numbers and dashes, up to 11. Empty = the factory name. The Bluetooth list shows it as Wand-&lt;name&gt;.</span>
-        </label>
-      </div>
-      <div class="card form">
-        <h2 data-i18n>Recognition</h2>
-        <label><span data-i18n>Strictness</span> <output id="thrOut"></output>
-          <input type="range" id="thr" min="0.25" max="0.9" step="0.05" />
-          <span class="hint" data-i18n>Left = strict (fewer accidental casts). Right = forgiving.</span>
-        </label>
-        <div class="row">
-          <button id="calBtn" data-i18n>Calibrate wand direction</button>
-          <span class="hint" data-i18n>Only needed if the board is mounted differently. Hold the tip straight up for 1 s.</span>
-        </div>
-      </div>
-      <div class="card form">
-        <h2 data-i18n>Battery &amp; sleep</h2>
-        <label><span data-i18n>Sleep after</span> <output id="sleepOut"></output>
-          <input type="range" id="sleep" min="10" max="300" step="5" />
-          <span class="hint" data-i18n>No motion for this long puts the wand in deep sleep. Picking it up wakes it. With this app connected it waits 3 minutes without motion or commands. Sleep now puts it to sleep at once.</span>
-        </label>
-        <label><span data-i18n>Wake sensitivity</span> <output id="wakeOut"></output>
-          <input type="range" id="wake" min="1" max="12" step="1" />
-          <span class="hint" data-i18n>How much the wand must be tilted to wake up: 3 ≈ 12°, 6 ≈ 24°, 10 ≈ 40°. Higher ignores table bumps.</span>
-        </label>
-        <label class="toggle"><input type="checkbox" id="haptics" /> <span data-i18n>Vibration feedback</span></label>
-        <div class="row">
-          <button id="buzzBtn" data-i18n>Test vibration</button>
-          <button id="sleepBtn" data-i18n>Sleep now</button>
-        </div>
-      </div>
-      <div class="card form">
-        <h2 data-i18n>Firmware</h2>
-        <p><span data-i18n>On the wand:</span> <b id="fwCurrent">—</b> · <span data-i18n>Latest:</span> <b id="fwLatest">—</b></p>
-        <div class="row">
-          <button id="fwUpdateBtn" hidden></button>
-          <button id="fwFileBtn" data-i18n>Install from a file…</button>
-          <input type="file" id="fwFile" accept=".gbl" hidden />
-        </div>
-        <progress id="fwBar" class="fw-bar" max="1" value="0" hidden></progress>
-        <p id="fwStatus" class="muted small"></p>
-        <p id="fwNote" class="hint"></p>
-        <span class="hint" data-i18n>Updates come over Bluetooth and take about a minute. If anything goes wrong, the wand keeps the firmware it has.</span>
-      </div>
-      <div class="card">
-        <h2 data-i18n>Backups</h2>
-        <p class="muted small" data-i18n>This browser keeps the last 5 copies of your wand (spells, IR codes, settings, devices). A copy is made after the setup and every time the wand learns something.</p>
-        <ul id="backupList" class="backups"></ul>
-        <div class="row"><button id="backupBtn" data-i18n>Back up now</button><button id="setupBtn" data-i18n>Run the setup again</button></div>
-      </div>
-      <div class="card form danger">
-        <h2 data-i18n>Danger zone</h2>
-        <div class="row">
-          <button id="exportBtn" data-i18n>Back up IR codes</button>
-          <button id="resetBtn" class="danger" data-i18n>Factory reset</button>
-        </div>
-      </div>
-      <div class="card"><h2 data-i18n>Device</h2><pre id="deviceInfo" class="muted small">—</pre></div>
-    </section>
+// ---------------------------------------------------------------- controls
+document.querySelectorAll('[data-cmd]').forEach((b) => (b.onclick = () => send(b.dataset.cmd)));
+$('#reset').onclick = () => confirmed('Factory reset: codes and settings back to the defaults?') && send('RESET yes');
+$('#practice').onchange = () => send('PRACTICE ' + ($('#practice').checked ? 1 : 0));
+for (const k of SETS) {
+  $('#s-' + k).oninput = () => ($('#v-' + k).textContent = $('#s-' + k).value);
+  $('#s-' + k).onchange = () => send(`SET ${k} ${$('#s-' + k).value}`);
+}
+$('#s-motor').onchange = () => send('SET motor ' + ($('#s-motor').checked ? 1 : 0));
+$('#setName').onclick = () => { const n = $('#s-name').value.trim(); if (/^[A-Za-z0-9-]{1,15}$/.test(n)) send('SET name ' + n); else alert('1-15 letters, digits or -'); };
+$('#fx').innerHTML = FX.map((f) => `<button data-fx="${f}">${f}</button>`).join('');
+document.querySelectorAll('[data-fx]').forEach((b) => (b.onclick = () => send('TEST ' + b.dataset.fx)));
+$('#cmd').onkeydown = (e) => { if (e.key === 'Enter' && e.target.value.trim()) { send(e.target.value.trim()); e.target.value = ''; } };
+$('#pTry').onclick = () => { try { const c = buildCode(); send(`TRY ${c.khz} ${c.d.join(',')}`); } catch (e) { alert(e.message); } };
+$('#pSave').onclick = () => {
+  try {
+    const c = buildCode(), name = ($('#pName').value || 'Code').replace(/[^A-Za-z0-9-]/g, '').slice(0, 15) || 'Code';
+    send(`CODE ${$('#pSlot').value} ${c.khz} ${name} ${c.d.join(',')}`);
+  } catch (e) { alert(e.message); }
+};
 
-    <!-- GOD MODE (hidden: open the app with ?god_mode, or tap the ✦ 7 times) -->
-    <!-- Developer page, English only on purpose (not in app/lang). -->
-    <section id="tab-god" class="tab god" hidden>
-      <p id="godNote" class="warn-card" hidden></p>
-      <div class="card form">
-        <div class="card-head"><h2>Buzzer</h2><span id="godHw" class="muted small">—</span></div>
-        <label class="toggle"><input type="checkbox" id="godOn" /> <span>Sounds on (the wand's own events)</span></label>
-        <label><span>Volume</span> <output id="godVolOut"></output>
-          <input type="range" id="godVol" min="0" max="100" step="5" />
-          <span class="hint">Scales loudness, not length. The ear isn't linear: 50 % sounds about a quarter as loud.</span>
-        </label>
-        <label><span>Pitch</span> <output id="godPitchOut"></output>
-          <input type="range" id="godPitch" min="-12" max="12" step="1" />
-          <span class="hint">Moves every sound up or down. Small buzzers are loudest around 2–4 kHz: use the finder below.</span>
-        </label>
-        <label><span>Spell cast plays</span>
-          <select id="godCast">
-            <option value="cast">Carillon (cast)</option>
-            <option value="lightning">Lightning</option>
-            <option value="glow">Glow</option>
-            <option value="random">Random of the three</option>
-          </select>
-        </label>
-        <fieldset class="god-events"><legend class="hint">Events that make a sound</legend>
-          <label class="toggle"><input type="checkbox" data-ev="0" /> Spell cast</label>
-          <label class="toggle"><input type="checkbox" data-ev="4" /> Learned / saved</label>
-          <label class="toggle"><input type="checkbox" data-ev="3" /> Error</label>
-          <label class="toggle"><input type="checkbox" data-ev="5" /> Wake up</label>
-          <label class="toggle"><input type="checkbox" data-ev="6" /> Low battery</label>
-        </fieldset>
-        <span class="hint">Everything here is saved on the wand. A factory reset puts it back to on, 100 %, pitch 0, carillon, all events.</span>
-      </div>
-      <div class="card">
-        <div class="card-head"><h2>Sounds</h2><span class="hint">These play even when sounds are off.</span></div>
-        <div class="god-pads" id="godPads"></div>
-        <div class="row"><button id="godAll">Play all</button><button id="godStop">Stop</button></div>
-      </div>
-      <div class="card form">
-        <div class="card-head"><h2>Light ring</h2><span id="godLightHw" class="muted small">—</span></div>
-        <div class="god-light">
-          <div class="god-ring" id="godRing" aria-label="Ring preview: tap an LED to light it on the wand"></div>
-          <div class="god-light-ctl">
-            <label class="toggle"><input type="checkbox" id="godLightOn" /> <span>Blinks on (the wand's own events)</span></label>
-            <label><span>Brightness</span> <output id="godBrightOut"></output>
-              <input type="range" id="godBright" min="0" max="100" step="5" />
-              <span class="hint">Share of the firmware's cap. Powered from a pin, the ring never lights more than 3 LEDs, and always dim.</span>
-            </label>
-            <div class="row">
-              <label class="inline">LEDs <input type="number" id="godLeds" min="1" max="16" step="1" style="width:4.5em" /></label>
-              <label class="inline">Chip <select id="godChip">
-                <option value="grb">WS2812B (3 bytes)</option>
-                <option value="grbw">RGBW (4 bytes)</option>
-                <option value="grb16">16-bit colour, WS2816 (6 bytes)</option>
-              </select></label>
-              <span class="hint">Strip prototype (may be removed). Every other LED lights, with odd colours? Pick 16-bit. Saved on the wand.</span>
-            </div>
-            <div class="row">
-              <label class="inline">Colour <input type="color" id="godPxColor" value="#ffb020" /></label>
-              <span class="hint">Tap an LED in the ring to light it on the wand for 1.5 s.</span>
-            </div>
-          </div>
-        </div>
-        <fieldset class="god-events god-light-events"><legend class="hint">Events that blink (a cast shows the same choice as its sound)</legend>
-          <label class="toggle"><input type="checkbox" data-lev="0" /> Spell cast</label>
-          <label class="toggle"><input type="checkbox" data-lev="4" /> Learned / saved</label>
-          <label class="toggle"><input type="checkbox" data-lev="3" /> Error</label>
-          <label class="toggle"><input type="checkbox" data-lev="5" /> Wake up</label>
-          <label class="toggle"><input type="checkbox" data-lev="6" /> Low battery</label>
-        </fieldset>
-        <div class="god-pads god-pads-light" id="godLightPads"></div>
-        <div class="row"><button id="godLightStop">Off</button></div>
-      </div>
-      <div class="card form">
-        <h2>Tone generator</h2>
-        <label><span>Frequency</span> <output id="godHzOut"></output>
-          <input type="range" id="godHz" min="0" max="1000" step="1" />
-        </label>
-        <div class="row">
-          <label class="inline">Hz <input type="number" id="godHzNum" min="100" max="12000" step="10" /></label>
-          <label class="inline">ms <input type="number" id="godMs" min="10" max="5000" step="10" value="500" /></label>
-          <label class="inline">duty % <input type="number" id="godDuty" min="1" max="50" step="1" value="50" /></label>
-          <button id="godTone" class="primary">Play tone</button>
-        </div>
-        <span class="hint">Duty 50 = loudest. Lower duty is softer and thinner; the sounds use it for their fades.</span>
-        <h2 class="god-sub">Sweep</h2>
-        <div class="row">
-          <label class="inline">from <input type="number" id="godSw0" min="100" max="12000" step="10" value="500" /></label>
-          <label class="inline">to <input type="number" id="godSw1" min="100" max="12000" step="10" value="6000" /></label>
-          <label class="inline">ms <input type="number" id="godSwMs" min="20" max="5000" step="100" value="3000" /></label>
-          <button id="godSweep">Play sweep</button>
-        </div>
-      </div>
-      <div class="card">
-        <h2>Loudest frequency finder</h2>
-        <p class="hint">Plays 1000 → 5000 Hz in steps. Press <b>That one!</b> when it's loudest: the tone generator takes that frequency, and you can move all the sounds there with the pitch.</p>
-        <div class="god-finder"><span id="godFindHz">—</span></div>
-        <div class="row">
-          <button id="godFind">Start</button><button id="godFound" class="primary" disabled>That one!</button>
-          <button id="godUsePitch" disabled>Use as pitch</button>
-          <span id="godFindNote" class="hint"></span>
-        </div>
-      </div>
-      <div class="card"><h2>Raw</h2><pre id="godRaw" class="muted small">—</pre></div>
-    </section>
+// ---------------------------------------------------------------- tabs
+const frameTabs = ['calibrate', 'record'];
+let curTab = 'wand';
+document.querySelectorAll('nav.tabs button').forEach((b) => (b.onclick = () => {
+  const to = b.dataset.tab;
+  if (to === curTab) return;
+  document.querySelectorAll('nav.tabs button').forEach((x) => x.classList.toggle('on', x === b));
+  ['wand', 'light', ...frameTabs].forEach((t) => ($('#tab-' + t).hidden = t !== to));
+  if (frameTabs.includes(curTab)) {   // leaving a frame tab: stop its motion stream and practice mode
+    $('#tab-' + curTab + ' iframe').contentWindow?.postMessage('wand-tab-off', '*');
+    send('STREAM 0'); send('PRACTICE ' + ($('#practice').checked ? 1 : 0));
+  }
+  curTab = to;
+  if (frameTabs.includes(to)) {
+    const f = $('#tab-' + to + ' iframe');
+    const on = () => f.contentWindow.postMessage('wand-tab-on', '*');
+    if (!f.src) { f.onload = on; f.src = f.dataset.src; } else on();
+  }
+}));
 
-    <!-- LOG --------------------------------------------------------------->
-    <section id="tab-log" class="tab" hidden>
-      <div class="card">
-        <form id="cmdForm" class="row">
-          <input id="cmdInput" placeholder="Raw command, e.g. HELLO or SEND 0" data-i18n-placeholder="Raw command, e.g. HELLO or SEND 0" autocomplete="off" />
-          <button data-i18n>Send</button>
-        </form>
-        <pre id="log" class="log"></pre>
-      </div>
-    </section>
-  </main>
+// ---------------------------------------------------------------- light tab
+let LEDS = 8;
+let ledTimers = [];
+function drawRing(lit = -1, color = '#000') {
+  $('#ring').innerHTML = '<circle cx="110" cy="110" r="78" fill="none" stroke="#ffffff14" stroke-width="16" style="cursor:default"/>' +
+    [...Array(LEDS)].map((_, i) => {
+      const a = -Math.PI / 2 + (i * 2 * Math.PI) / LEDS, x = 110 + 78 * Math.cos(a), y = 110 + 78 * Math.sin(a);
+      return `<circle data-led="${i}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="16" fill="${i === lit ? color : '#1d1629'}"/><text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="middle" font-size="11" fill="#9a90ad" style="pointer-events:none">${i}</text>`;
+    }).join('');
+  document.querySelectorAll('[data-led]').forEach((c) => (c.onclick = () => lightLed(+c.dataset.led)));
+}
+function lightLed(i, ms = +$('#ledMs').value) {
+  const col = $('#ledColor').value;
+  send(`RING ${i} ${col.slice(1)} ${ms}`);
+  drawRing(i, col);
+  ledTimers.push(setTimeout(() => drawRing(), ms));
+}
+$('#presets').innerHTML = [['red', '#ff0000'], ['green', '#00ff00'], ['blue', '#0000ff'], ['white', '#ffffff'], ['gold', '#ff6a00']]
+  .map(([n, c]) => `<button class="small" data-col="${c}" style="border-color:${c}">${n}</button>`).join(' ');
+document.querySelectorAll('[data-col]').forEach((b) => (b.onclick = () => ($('#ledColor').value = b.dataset.col)));
+$('#walk').onclick = () => {
+  ledTimers.forEach(clearTimeout); ledTimers = [];
+  for (let i = 0; i < LEDS; i++) ledTimers.push(setTimeout(() => { lightLed(i, 450); $('#walkMsg').textContent = `LED ${i}`; }, i * 600));
+  ledTimers.push(setTimeout(() => ($('#walkMsg').textContent = 'Done: did every LED light, alone, in the colour you chose?'), LEDS * 600));
+};
+$('#calUp').onclick = () => { send('CAL up'); $('#calMsg').textContent = 'Point the tip at the sky and hold still…'; };
+$('#calRing').onclick = () => { send('CAL ring'); $('#calMsg').textContent = 'Turn the wand until the lit LED is on top, hold it level and still…'; };
+$('#cal2').onclick = () => { send('RINGCAL 2'); $('#calMsg').textContent = 'Sent: LED 2 is on top. Check again with step 3.'; };
+$('#upOn').onclick = () => send('RING up ' + $('#ledColor').value.slice(1) + ' 10000');
+$('#ringOff').onclick = () => { ledTimers.forEach(clearTimeout); ledTimers = []; send('RING off'); drawRing(); };
+drawRing();
+$('#ringChip').onchange = () => send('SET chip ' + $('#ringChip').value);
+$('#ringLeds').onchange = () => { LEDS = Math.max(1, Math.min(16, +$('#ringLeds').value || 8)); send('SET leds ' + LEDS); drawRing(); };
+$('#fx2').innerHTML = FX.map((f) => `<button data-fx2="${f}">${f}</button>`).join('');
+document.querySelectorAll('[data-fx2]').forEach((b) => (b.onclick = () => send('TEST ' + b.dataset.fx2)));
+for (const k of ['light', 'volume']) {
+  $(`#s-${k}2`).oninput = () => ($(`#v-${k}2`).textContent = $(`#s-${k}2`).value);
+  $(`#s-${k}2`).onchange = () => { send(`SET ${k} ${$(`#s-${k}2`).value}`); $('#s-' + k).value = $(`#s-${k}2`).value; $('#v-' + k).textContent = $(`#s-${k}2`).value; };
+}
+$('#s-motor2').onchange = () => { send('SET motor ' + ($('#s-motor2').checked ? 1 : 0)); $('#s-motor').checked = $('#s-motor2').checked; };
 
-
-  <!-- Shown whenever no wand is connected -->
-  <dialog id="connectDlg" class="summon">
-    <select class="lang-pick small" aria-label="Language"></select>
-    <div class="sigil" aria-hidden="true">✦</div>
-    <h2 data-i18n>Summon your wand</h2>
-    <p class="muted" data-i18n>Pick the wand up to wake it: its light blinks slowly while it waits.</p>
-    <div id="knownWands" class="known"></div>
-    <button id="findBtn" class="primary big">Search for wands…</button>
-    <p id="noBle" class="warn" hidden data-i18n>This browser can't use Bluetooth. Use Chrome or Edge on a Mac, Windows or Android (iPhone browsers don't support Web Bluetooth).</p>
-    <p id="connectMsg" class="small"></p>
-    <p id="demoLink" class="small muted"><a href="?demo" data-i18n>Explore with a pretend wand</a></p>
-  </dialog>
-
-  <!-- Remote library: device / brand / button -> test -> save + bind -->
-  <dialog id="libDlg">
-    <form method="dialog">
-      <h2 id="libTitle">Remote library</h2>
-      <label><span data-i18n>Device</span> <select id="libDevice"></select></label>
-      <label><span data-i18n>Brand</span> <select id="libBrand"></select></label>
-      <p id="libNote" class="hint"></p>
-      <label><span data-i18n>Button</span> <select id="libAction"></select></label>
-      <div class="row">
-        <button type="button" id="libTest" data-i18n>Test</button>
-        <button type="button" id="libLearn" hidden>Learn from remote</button>
-      </div>
-      <p id="libState" class="hint"></p>
-      <label><span data-i18n>Cast with</span> <select id="libSpell"></select></label>
-      <menu>
-        <button value="cancel" formnovalidate data-i18n>Cancel</button>
-        <button id="libSave" class="primary" data-i18n>Save</button>
-      </menu>
-    </form>
-  </dialog>
-
-  <!-- Spell trainer (Spells tab) -->
-  <dialog id="spellDlg" class="spell-dlg"><div id="spellDlgBody"></div></dialog>
-  <!-- What a spell does (Spells tab, ⋯ menu) -->
-  <dialog id="actionDlg" class="action-dlg"><div id="actionDlgBody"></div></dialog>
-  <!-- Add a device (Devices tab) -->
-  <dialog id="devDlg" class="dev-dlg"><div id="devDlgBody"></div></dialog>
-  <!-- A factory-fresh wand this browser knows -->
-  <dialog id="restoreDlg">
-    <h2 data-i18n>Welcome back!</h2>
-    <p id="restoreText"></p>
-    <ul id="restoreList" class="backups"></ul>
-    <menu><button id="restoreNo" data-i18n>Start fresh</button></menu>
-  </dialog>
-
-  <div id="toast" class="toast" hidden></div>
-  <script type="module" src="app/app.js?v=26"></script>
+if (!DEMO && !navigator.bluetooth) $('#status').textContent = 'No Web Bluetooth in this browser: use Chrome on a computer (or ?demo).';
+if (DEMO) $('#status').textContent = 'Demo mode: press Connect for a pretend v2 wand';
+</script>
 </body>
 </html>

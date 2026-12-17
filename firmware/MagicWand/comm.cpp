@@ -161,6 +161,13 @@ static void setUp() {
   uint16_t mtuOut = 0;
   sl_bt_gatt_server_set_max_mtu(kMaxPayload + 3, &mtuOut);  // best effort
 
+  // Range (0.7.8): the antenna sits inside the wand, in a hand, and the body of whoever holds it
+  // blocks 2.4 GHz when they turn round. Ask for up to +10 dBm (units of 0.1 dBm; the stack
+  // clamps it to what this board allows and says what it set). Costs only while transmitting.
+  int16_t txMin = 0, txMax = 0;
+  if (sl_bt_system_set_tx_power(0, BLE_TX_POWER_DBM10, &txMin, &txMax) == SL_STATUS_OK)
+    outf("BLE: TX power up to %d.%d dBm", txMax / 10, abs(txMax % 10));
+
   sc = sl_bt_advertiser_create_set(&advSet);
   if (sc == SL_STATUS_OK) sc = sl_bt_advertiser_set_timing(advSet, 320, 320, 0, 0);  // 200 ms
   if (sc == SL_STATUS_OK) sc = startAdvertising();
@@ -393,6 +400,11 @@ static void onEvent(sl_bt_msg_t* evt) {
       const sl_bt_evt_gatt_server_characteristic_status_t& s = evt->data.evt_gatt_server_characteristic_status;
       if (s.characteristic == txHandle && s.status_flags == sl_bt_gatt_server_client_config)
         subscribed = (s.client_config_flags & sl_bt_gatt_server_notification) != 0;
+#if BLE_ASK_PARAMS
+      // Longer supervision timeout (0.7.8, off by default): asked only once the app is subscribed.
+      // Asking right at "connected" stalled the Mac's service discovery: no HELLO ever arrived.
+      if (subscribed) sl_bt_connection_set_parameters(conn, 12, 24, 0, BLE_SUPERVISION_MS / 10, 0, 0xffff);
+#endif
       break;
     }
 

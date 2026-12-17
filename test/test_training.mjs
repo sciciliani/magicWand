@@ -1,7 +1,7 @@
 // Training tab move checker vs simulated wand data (build/training_motions.json,
 // made by test/gen_training_motions.cpp from the gesture test's hand simulator).
 import { readFileSync } from 'node:fs';
-import { MoveCatcher, measure, judge, describe } from '../app/training-moves.js';
+import { MoveCatcher, measure, judge, describe } from '../_old/web-v1/app/training-moves.js';
 
 const file = process.argv.slice(2).find((a) => !a.startsWith('-')) || 'build/training_motions.json';
 const data = JSON.parse(readFileSync(file, 'utf8'));

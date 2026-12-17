@@ -115,6 +115,33 @@ void armWakeOnMotion(uint8_t threshold) {
   dev.readRegister(&src, WAKE_UP_SRC);
 }
 
+bool armLowPower(uint8_t threshold) {
+  if (!powerUp()) return false;
+  dev.writeRegister(CTRL3_C, 0x44);   // BDU + auto-increment
+  dev.writeRegister(CTRL2_G, 0x00);   // gyro off
+  dev.writeRegister(CTRL6_C, 0x10);   // accel low-power (high-performance off)
+  dev.writeRegister(CTRL1_XL, 0x10);  // 12.5 Hz, ±2 g
+  dev.writeRegister(WAKE_UP_DUR, 0x00);
+  dev.writeRegister(WAKE_UP_THS, (threshold < 1 ? 1 : threshold) & 0x3F);  // x31 mg at ±2 g
+  dev.writeRegister(TAP_CFG, 0x91);   // interrupts on, slope filter, LATCHED (cleared by reading WAKE_UP_SRC)
+  dev.writeRegister(MD1_CFG, 0x20);   // wake-up -> INT1 (not wired on the XIAO; the flag is what we read)
+  delay(400);                          // filter settles (a few samples at 12.5 Hz)
+  uint8_t src;
+  dev.readRegister(&src, WAKE_UP_SRC); // clear anything latched while settling
+  return true;
+}
+
+bool lowPowerPoll(wand::Vec3& g, bool& jolt) {
+  uint8_t src = 0, b[6];
+  if (dev.readRegister(&src, WAKE_UP_SRC) != 0) return false;
+  if (dev.readRegisterRegion(b, OUTX_L_XL, 6) != 0) return false;
+  jolt = (src & 0x08) != 0;  // WU_IA
+  constexpr float k = 0.061f / 1000.0f;  // ±2 g
+  auto s16 = [&](int i) { return (int16_t)(b[i] | (b[i + 1] << 8)); };
+  g = {s16(0) * k, s16(2) * k, s16(4) * k};
+  return true;
+}
+
 void powerOff() {
   digitalWrite(PIN_IMU_PWR, LOW);
   powered = false;

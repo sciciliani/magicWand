@@ -22,16 +22,18 @@ const C = { gold: [255, 150, 30], white: [190, 210, 255], violet: [170, 80, 255]
 const sc = (c, k) => c.map((v) => v * k);
 const ramp = (t, a, b) => (t <= a ? 0 : t >= b ? 1 : ((t - a) / (b - a)) ** 2);
 const on = (t, a, b) => t >= a && t < b;
+const third = (j, from, N) => (from + Math.floor(j * N / 3)) % N;   // three LEDs spread round the ring
 /** Pixels at time t (ms) of an effect, or null when it's over. */
 function lightFrame(name, t, N, pix) {
   const px = Array.from({ length: N }, () => null);
   switch (name) {
-    case 'cast': { if (t >= 340) return null; const h = Math.floor(t * N / 320) % N; px[h] = C.gold; px[(h + N - 1) % N] = sc(C.gold, 70 / 256); return px; }
-    case 'lightning': { if (t >= 240) return null; const k = on(t, 0, 60) ? 1 : on(t, 110, 190) ? 140 / 256 : 0; for (let j = 0; j < 3; j++) px[Math.floor(j * N / 3)] = sc(C.white, k); return px; }
-    case 'glow': { if (t >= 500) return null; const k = t < 180 ? ramp(t, 0, 180) : 1 - ramp(t, 180, 500); for (let j = 0; j < 3; j++) px[j] = sc(C.violet, j === 1 ? k : k * 0.6); return px; }
-    case 'error': case 'learned': { if (t >= 300) return null; if (on(t, 0, 100) || on(t, 180, 280)) { const c = name === 'error' ? C.red : C.green; px[0] = c; px[N >> 1] = c; } return px; }
-    case 'wake': { if (t >= 260) return null; px[0] = sc(C.blue, t < 100 ? ramp(t, 0, 100) : 1 - ramp(t, 100, 260)); return px; }
-    case 'lowbat': { if (t >= 560) return null; if (on(t, 0, 80) || on(t, 240, 320) || on(t, 480, 560)) px[0] = C.amber; return px; }
+    // one LED in each third of the ring (any grip sees light), like light.cpp
+    case 'cast': { if (t >= 340) return null; const h = Math.floor(t * N / 320) % N; for (let j = 0; j < 3; j++) px[third(j, h, N)] = C.gold; return px; }
+    case 'lightning': { if (t >= 240) return null; const k = on(t, 0, 60) ? 1 : on(t, 110, 190) ? 140 / 256 : 0; for (let j = 0; j < 3; j++) px[third(j, 0, N)] = sc(C.white, k); return px; }
+    case 'glow': { if (t >= 500) return null; const k = t < 180 ? ramp(t, 0, 180) : 1 - ramp(t, 180, 500); for (let j = 0; j < 3; j++) px[third(j, 0, N)] = sc(C.violet, k); return px; }
+    case 'error': case 'learned': { if (t >= 300) return null; if (on(t, 0, 100) || on(t, 180, 280)) { const c = name === 'error' ? C.red : C.green; for (let j = 0; j < 3; j++) px[third(j, 0, N)] = c; } return px; }
+    case 'wake': { if (t >= 260) return null; const c = sc(C.blue, t < 100 ? ramp(t, 0, 100) : 1 - ramp(t, 100, 260)); for (let j = 0; j < 3; j++) px[third(j, 0, N)] = c; return px; }
+    case 'lowbat': { if (t >= 560) return null; if (on(t, 0, 80) || on(t, 240, 320) || on(t, 480, 560)) for (let j = 0; j < 3; j++) px[third(j, 0, N)] = C.amber; return px; }
     case 'walk': { if (t >= N * 150) return null; px[Math.floor(t / 150)] = C.dim; return px; }
     case 'px': { if (t >= pix.ms) return null; px[pix.i % N] = pix.rgb; return px; }
   }

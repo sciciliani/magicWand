@@ -2,7 +2,7 @@
 // usually published (32-bit hex, bits in transmission order).
 // Run: node test/test_ir.mjs   (or make test)
 import assert from 'node:assert/strict';
-import { nec, samsung32, sony, fromHex, PRESETS, LIBRARY } from '../app/ir-presets.js';
+import { nec, samsung32, sony, fromHex, PRESETS, LIBRARY } from '../_old/web-v1/app/ir-presets.js';
 
 // Read a pulse-distance frame back into a hex string, in transmission order.
 function decodePulseDistance(d, headerLen = 2) {
@@ -71,7 +71,7 @@ console.log(`ok  remote library: ${nLib} codes, names fit`);
 console.log('\nPASS');
 
 // Learned-code lookup: the key of a library code equals what the wand reports.
-const { codeKey, learnedKey, identify, battleCodes } = await import('../app/ir-presets.js');
+const { codeKey, learnedKey, identify, battleCodes } = await import('../_old/web-v1/app/ir-presets.js');
 assert.equal(codeKey(nec(0x04, 0x08).d), learnedKey(32, '20DF10EF'));
 assert.equal(codeKey(samsung32(0x07, 0x02).d), learnedKey(32, 'E0E040BF'));
 assert.equal(codeKey(sony(21, 1).d), learnedKey(12, 'A90'));   // 101010010000

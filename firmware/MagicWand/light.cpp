@@ -126,49 +126,53 @@ static uint16_t ramp(uint32_t t, uint32_t a, uint32_t b) {  // 0 before a, 256 a
   return (uint16_t)(x * x / 256);
 }
 static bool on(uint32_t t, uint32_t a, uint32_t b) { return t >= a && t < b; }
+// LED number j (0..2) of three spread evenly round an N-LED ring, starting at `from` (8 LEDs: 0, 2, 5).
+static int third(int j, int from, int N) { return (from + j * N / 3) % N; }
 
 // Fill px[] for time t (ms) of effect e. Returns false when the effect is over.
 static bool frame(Effect e, uint32_t t) {
   memset(px, 0, sizeof(px));
   const int N = pf.leds ? pf.leds : 1;
   switch (e) {
-    case kCast: {  // a two-LED comet runs once round the ring (~320 ms)
+    // Every effect lights one LED in each third of the ring: the wand can be held in any grip,
+    // so some light always faces the user (LIGHT_MAX_LIT = 3).
+    case kCast: {  // three gold sparks, a third of the ring apart, run once round (~320 ms)
       if (t >= 340) return false;
       int head = (int)(t * N / 320) % N;
-      px[head] = kGold;
-      px[(head + N - 1) % N] = scale(kGold, 70);
+      for (int j = 0; j < 3; j++) px[third(j, head, N)] = kGold;
       return true;
     }
-    case kLightning: {  // two white flashes on three spread LEDs, the second fainter
+    case kLightning: {  // two white flashes, the second fainter
       if (t >= 240) return false;
       uint16_t k = on(t, 0, 60) ? 256 : on(t, 110, 190) ? 140 : 0;
-      for (int j = 0; j < 3; j++) px[j * N / 3] = scale(kWhite, k);
+      for (int j = 0; j < 3; j++) px[third(j, 0, N)] = scale(kWhite, k);
       return true;
     }
-    case kGlow: {  // three neighbours fade in and out (~500 ms)
+    case kGlow: {  // violet fades in and out (~500 ms)
       if (t >= 500) return false;
       uint16_t k = t < 180 ? ramp(t, 0, 180) : 256 - ramp(t, 180, 500);
-      for (int j = 0; j < 3; j++) px[j] = scale(kViolet, j == 1 ? k : k * 3 / 5);
+      for (int j = 0; j < 3; j++) px[third(j, 0, N)] = scale(kViolet, k);
       return true;
     }
-    case kError:   // two opposite reds, two short blinks
-    case kLearned: {  // two opposite greens, two short blinks
+    case kError:   // red, two short blinks
+    case kLearned: {  // green, two short blinks
       if (t >= 300) return false;
       if (on(t, 0, 100) || on(t, 180, 280)) {
         Rgb c = e == kError ? kRed : kGreen;
-        px[0] = c;
-        px[N / 2] = c;
+        for (int j = 0; j < 3; j++) px[third(j, 0, N)] = c;
       }
       return true;
     }
     case kWake: {  // one blue breath (~260 ms)
       if (t >= 260) return false;
-      px[0] = scale(kBlue, t < 100 ? ramp(t, 0, 100) : 256 - ramp(t, 100, 260));
+      Rgb c = scale(kBlue, t < 100 ? ramp(t, 0, 100) : 256 - ramp(t, 100, 260));
+      for (int j = 0; j < 3; j++) px[third(j, 0, N)] = c;
       return true;
     }
-    case kLowBat: {  // one amber LED, three short blinks
+    case kLowBat: {  // amber, three short blinks
       if (t >= 560) return false;
-      if (on(t, 0, 80) || on(t, 240, 320) || on(t, 480, 560)) px[0] = kAmber;
+      if (on(t, 0, 80) || on(t, 240, 320) || on(t, 480, 560))
+        for (int j = 0; j < 3; j++) px[third(j, 0, N)] = kAmber;
       return true;
     }
     case kWalk: {  // test: each LED in turn, 150 ms each
@@ -179,6 +183,12 @@ static bool frame(Effect e, uint32_t t) {
     case kPixel: {
       if (t >= pixMs) return false;
       px[pixIndex % N] = pixColor;
+      return true;
+    }
+    case kReady: {  // one soft gold blink (~140 ms): "ready, I'm listening"
+      if (t >= 140) return false;
+      Rgb c = scale(kGold, t < 50 ? ramp(t, 0, 50) / 2 : (256 - ramp(t, 50, 140)) / 2);
+      for (int j = 0; j < 3; j++) px[third(j, 1, N)] = c;
       return true;
     }
     default:
@@ -210,6 +220,10 @@ void event(sound::Sound ev, sound::Sound shown) {
 }
 void test(Effect e) {
   if (e < kNumEffects && e != kPixel) start(e);
+}
+void ready() {
+  if (!pf.on || cur != kNumEffects) return;
+  start(kReady);
 }
 void pixel(uint8_t index, uint32_t rgb, uint16_t ms) {
   pixIndex = index;
@@ -281,6 +295,7 @@ void setLeds(uint8_t) {}
 void event(sound::Sound, sound::Sound) {}
 void test(Effect) {}
 void pixel(uint8_t, uint32_t, uint16_t) {}
+void ready() {}
 void update() {}
 bool busy() { return false; }
 void off() {}
@@ -291,7 +306,7 @@ const char* info() { return "no light"; }
 // ------------------------------------------------------------------ both builds
 #include <strings.h>
 namespace light {
-static const char* const kNames[] = {"cast", "lightning", "glow", "error", "learned", "wake", "lowbat", "walk"};
+static const char* const kNames[] = {"cast", "lightning", "glow", "error", "learned", "wake", "lowbat", "walk", "-", "ready"};
 Prefs defaults() {
   Prefs p = {};
   p.on = 1;

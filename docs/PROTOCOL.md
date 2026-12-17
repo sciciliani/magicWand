@@ -15,7 +15,7 @@ Only `A–Z a–z 0–9 - _` survive; anything else becomes `_`. Max 15 characte
 |---|---|---|
 | `HELLO` / `INFO` | Full state | `INFO {json}` (below) |
 | `PING` | Liveness | `PONG` |
-| `STREAM 1\|0` | Live motion features at 25 Hz | `OK STREAM n`, then `F …` lines |
+| `STREAM 1\|2\|3\|0` | Live motion features at 25 Hz. `2` (0.7.6) adds the raw sensor for the grip lab. `3` (0.7.7): raw sensor only, 50 Hz, for the pointer (`pointer.html`) | `OK STREAM n`, then `F …` lines (and `R …` with 2; only `R …` with 3) |
 | `PRACTICE 1\|0` | Training: moves are still reported (`SEG`, `MATCH`) but no spell fires: no buzz, no IR. Turns off on disconnect | `OK PRACTICE n` |
 | `REC <g> [name]` | Record one training sample into gesture slot g (0–7). The wand ticks twice and buzzes "go", then waits up to 5 s for a move | `REC g armed`, then `REC g ok <count> <threshold> near <g2> <dist> <thr2>` or `REC g timeout`. `near`: the closest OTHER trained spell to this sample (−1 = none), its DTW distance and its threshold; dist < thr2 means the two spells may be confused |
 | `GNAME <g> <name>` | Rename gesture | `OK GNAME g` |
@@ -24,7 +24,7 @@ Only `A–Z a–z 0–9 - _` survive; anything else becomes `_`. Max 15 characte
 | `GTHR <g> <0.1–2>` | Set one spell's acceptance distance (higher = recognised more easily). Recomputed by the next `REC` or `SET thr` | `OK GTHR g v` |
 | `DUMPG <g>` | Read a spell back as hex (name, count, threshold and its samples: the firmware's GestureSlot, 24 + 128 × count bytes) | `GDATA g <hex>` |
 | `GLOAD <g> <hex>` | Restore a spell from `DUMPG` (app backups) | `OK GLOAD g <count>` / `ERR GLOAD …` |
-| `LEARN <c> [name]` | Capture a button from a remote into IR slot c (0–11). Countdown first (a buzz tick per second, long buzz on go), then a 10 s window. The capture is decoded (see below) | `LEARN c count 3`, `count 2`, `count 1`, `LEARN c go`, `LEARN c waiting`, then `LEARN c ok <bits> <hex> <repeats> <kHz>` (e.g. `LEARN 0 ok 24 F2A0D5 3 56`) / `timeout` / `unsupported` |
+| `LEARN <c> [name]` | Capture a button from a remote into IR slot c (0–11). Countdown first (a buzz tick per second, long buzz on go), then a 10 s window. The capture is decoded (see below) | `LEARN c count 3`, `count 2`, `count 1`, `LEARN c go`, `LEARN c waiting`, then `LEARN c ok <bits> <hex> <repeats> <kHz>` (e.g. `LEARN 0 ok 24 F2A0D5 3 56`) / `timeout` / `unsupported`. After `ok` and `unsupported` (0.7.3): `IRRAW <n> durations, <kHz> kHz: <first 24 durations µs>`: what the receiver saw. kHz is measured with a carrier-out receiver (`IR_RECV_CARRIER 1`), 0 otherwise |
 | `CODE <c> <khz> <name\|-> <d1,d2,…>` | Upload a raw code: µs durations, mark first. Decoded on arrival | `OK CODE c <durations>` + `IRCODE …`, or `ERR CODE can't decode` |
 | `HEX <c> <nec\|samsung\|coolix\|sony\|rca> <name> <hex> [repeats]` | Store a code from its hex value (as IrDump prints it) and a protocol's timings | `OK CODE c <durations>` + `IRCODE …` |
 | `KHZ <c> <khz>` | Change a stored code's carrier (20–60 kHz), e.g. a learned RCA code for a 38 kHz TV | `OK KHZ c khz` + `IRCODE …` |
@@ -34,10 +34,12 @@ Only `A–Z a–z 0–9 - _` survive; anything else becomes `_`. Max 15 characte
 | `IRDUMP [c]` | Print the last learned code (or slot c) to the USB Serial Monitor only: hex, repeats, carrier. Also printed after every LEARN when `IR_DEBUG` is 1 | `IRDUMP 0xF2A0D5 x3 56kHz` |
 | `CNAME <c> <name>` | Rename code | `OK CNAME c` |
 | `CCLR <c>` | Delete code (and unbind it) | `OK CCLR c` |
-| `SEND <c>` | Fire a code now | `OK SEND c` |
+| `SEND <c>` | Fire a code now (and the codes chained after it) | `OK SEND c` |
+| `CHAIN <c> <next\|->` | 0.7.5: send code `next` right after code `c` (60 ms apart), on a cast and on `SEND`. Chains follow on (a → b → c), each slot at most once. The **master code** (works with most TVs) is one TV-power code per brand, chained. `CODE`/`HEX`/`LEARN` into `c` clear its link; `CCLR` of a slot also unlinks whatever pointed to it. `DUMPC` prints a `CHAIN c n` line after the code | `OK CHAIN c n` (n = −1: unlinked) |
 | `TRY <khz> <d1,d2,…>` | Send a raw code once without storing it (the app's Remotes tab uses it to test library codes) | `OK TRY` / `ERR TRY can't decode` |
 | `BIND <g> <c\|->` | Gesture g sends code c (`-` = nothing) | `OK BIND g c` |
 | `CAL` | Calibrate wand axis: hold the tip straight up, still, for 1 s | `CAL ok x y z` / `CAL fail` |
+| `SET axis <x> <y> <z>` | 0.7.6: the wand's long axis (handle → tip) in sensor axes, normalised and saved (the grip lab measures it). Same as `CAL` without holding the tip up | `OK SET axis x y z` / `ERR SET axis …` |
 | `SET thr <0.1–2>` | Global recognition threshold (lower = stricter) | `OK SET …` |
 | `SET sleep <5–3600>` | Seconds without motion before deep sleep | `OK SET …` |
 | `SET wake <1–63>` | Wake-on-motion threshold (×31 mg) | `OK SET …` |
@@ -74,6 +76,7 @@ Only `A–Z a–z 0–9 - _` survive; anything else becomes `_`. Max 15 characte
 |---|---|
 | `BOOT <name> <fw> wake=<0\|1>` | Just booted (`wake=1`: woke from deep sleep) |
 | `F <right> <up> <twist> <thrust> <energy>` | Features ×100 (grip-independent), only while `STREAM 1` |
+| `R <ax> <ay> <az> <gx> <gy> <gz>` | 0.7.6, only while `STREAM 2`: raw sensor averaged over the 4 samples since the last line, sensor axes; acceleration in mg, rotation in 0.1 deg/s. Sent right after its `F` line |
 | `SEG <n>` | A motion segment of n samples was detected |
 | `MATCH <g> <dist> <second> <accepted>` | Classifier result (g = −1 if nothing trained) |
 | `CAST <g> <c> <fired>` | A spell was recognized; `fired` = 0 while charging or if unbound |
@@ -88,11 +91,11 @@ Only `A–Z a–z 0–9 - _` survive; anything else becomes `_`. Max 15 characte
 {"name":"Wand-A1B2","fw":"0.5.0-mg24","bat":76,"volts":3.92,"chg":0,"axis":[1,0,0],"thr":0.45,"sleep":30,"wake":3,
  "haptics":1,"motor":1,"irrx":1,"buzzer":1,"light":1,"store":"nvm3","uid":"9A3F00112233A1B2",
  "g":[{"n":"Aperio","c":3,"t":0.52,"b":0}, … 8 entries],
- "c":[{"n":"Samsung_Power","k":38,"l":67}, … 12 entries]}
+ "c":[{"n":"Samsung_Power","k":38,"l":67,"x":-1}, … 12 entries]}
 ```
 
 `uid` the chip's unique ID (16 hex digits; the factory name `Wand-XXXX` is its last 4): the app keys profiles and backups by it, so they survive renames and factory resets.
-`g[].c` sample count, `g[].t` acceptance threshold, `g[].b` bound code (−1 none);
+`c[].x` (0.7.5) the code chained after this one (−1 = none). `g[].c` sample count, `g[].t` acceptance threshold, `g[].b` bound code (−1 none);
 `c[].k` carrier kHz (0 = empty slot), `c[].l` number of durations.
 
 
@@ -133,3 +136,16 @@ IRCODE 0 AC_20 48 bits x2 B24D1FE048B7  (hdr 4692/4692 bit 552 one 1656 zero 552
 Learning keeps the first frame with at least 8 bits plus its identical repeats (up to 4). A
 different frame after that (an NEC "repeat" burst, or the next part of a multi-part AC code) ends
 the code. Pulse-distance (NEC, Samsung, LG, Coolix, most ACs) and pulse-width (Sony) are supported.
+
+
+## Spells as drawings (0.8.0, `RECOGNIZER_TRACE 1`)
+
+The wand recognises spells itself, as drawings (see `firmware/MagicWand/trace.h`). It sends:
+
+| Line | When |
+|---|---|
+| `READY` | The wand moved and was then held still for 0.6 s: that pose is the new centre; the ring blinks once. |
+| `SPELL <name> <legs> path=<deg> turn=<deg> roll=<deg> thrust=<g> ms=<ms>` | A move ended. Names: `Circle-ccw`, `Circle-cw`, `ZigZag`, `Up-down`, `Down-up`, `Up`, `Down`, `Left`, `Right`, `Left-right`, `Right-left`, `Twist`, `Thrust`, `Pull`, `?`. |
+| `MATCH <g> <dist> <second> <ok>` | Right after `SPELL`, as with the template engine: `g` = the spell slot whose name fits (Circle, ZigZag, Stroke = down-up, TipUp = up-down, SwishLeft/Right, KeyTurn = twist, Poke = thrust, CircleBack = clockwise circle if taught), `-1 9.999 9.999 0` if none. |
+
+`CAST` follows when the spell fires (not in `PRACTICE 1`). `REC` still records templates for the old engine (`RECOGNIZER_TRACE 0`).

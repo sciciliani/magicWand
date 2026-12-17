@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wand Move Recorder</title>
+<style>
+  :root { --bg:#0e0b16; --ink:#ece6f6; --muted:#9a90ad; --gold:#e3bd62; --ok:#7cc38a; --bad:#e0705e; --line:#2c2440; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, sans-serif; }
+  header { display:flex; gap:10px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  h1 { font-size:18px; margin:0 8px 0 0; color:var(--gold); font-weight:600; }
+  main { display:grid; grid-template-columns: minmax(0,1fr) 360px; gap:16px; padding:16px; max-width:1200px; margin:auto; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  section { border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:14px; }
+  h2 { font-size:15px; margin:0 0 8px; color:var(--gold); font-weight:600; }
+  button { background:#2a2140; color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:7px 12px; font:inherit; cursor:pointer; }
+  button.primary { background:var(--gold); color:#1a1408; border-color:var(--gold); font-weight:600; }
+  button.on { outline:2px solid var(--gold); }
+  button:disabled { opacity:.5; cursor:default; }
+  .muted { color:var(--muted); } .ok { color:var(--ok); } .bad { color:var(--bad); }
+  #say { font-size:22px; min-height:1.5em; margin:6px 0 10px; }
+  #moves { display:flex; flex-wrap:wrap; gap:8px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; } td, th { padding:4px 6px; border-bottom:1px solid var(--line); text-align:left; }
+  pre { background:#07050c; border-radius:8px; padding:8px; max-height:260px; overflow:auto; font-size:12px; margin:0; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>✦ Wand Move Recorder</h1>
+  <button id="connect" class="primary">Connect wand</button>
+  <span id="status" class="muted">Chrome on a computer, Bluetooth on. Calibrate the wand first.</span>
+</header>
+<main>
+  <div>
+    <section>
+      <h2>Record</h2>
+      <p class="muted" style="margin-top:0">Pick a move, then do it about 8 times, the way it feels natural (some big, some small, some quick, some slow). Each time: hold still until the wand says Ready, do the move, hold still again. Spells are not cast while recording. Everything the wand senses is kept, so even the ones it gets wrong are useful.</p>
+      <div id="moves"></div>
+      <div id="say" class="muted">Connect the wand, then pick a move.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button id="missed" disabled>It didn't notice that one</button>
+        <button id="undo" disabled>Throw away the last one</button>
+        <button id="export" class="primary" disabled>Save recording (.json)</button>
+      </div>
+    </section>
+    <section>
+      <h2>Takes</h2>
+      <table><thead><tr><th>Move</th><th>Takes</th><th>Wand said right</th></tr></thead><tbody id="tally"></tbody></table>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>Last takes</h2>
+      <table><thead><tr><th>#</th><th>Doing</th><th>Wand said</th></tr></thead><tbody id="takes"></tbody></table>
+    </section>
+    <section>
+      <h2>Wand says</h2>
+      <pre id="log"></pre>
+    </section>
+  </div>
+</main>
+<script>
+// Records the raw motion stream (R lines, STREAM 2: every 100 Hz sample, mg and 0.1 deg/s, + sample number), the wand's own READY / SPELL lines and
+// which move you were doing, into one JSON file. The file is replayed through the firmware's spell reader
+// on a computer (test/v2_replay.cpp) to tune it on real moves.
+const NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e', RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e', TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+const MOVES = [
+  ['ZigZag', 'left-right-left'], ['CircleCW', 'circle, clockwise'], ['CircleCCW', 'circle, anticlockwise'],
+  ['Strike', 'tip up, then hit down at the target'], ['Attack', 'fencing: wind the tip back slowly across your chest, then snap it back at the target'],
+  ['Lunge', 'twist the wrist and push forward, like a sword'], ['Hook', 'up-left, then point down at the target'],
+  ['Nothing', 'everyday moves that are NOT spells: look around, lower the wand, scratch your head'],
+];
+const $ = (s) => document.querySelector(s);
+// Inside the test bench (index.html tabs) this page uses the bench's Bluetooth link instead of its own.
+const HOST = (() => { try { return window.parent !== window && window.parent.wandBridge ? window.parent.wandBridge : null; } catch { return null; } })();
+let tabActive = !HOST;   // standalone: always active; as a tab: only while its tab is showing
+if (HOST) {
+  document.querySelector('header').style.display = 'none';
+  HOST.listeners.add((l) => onLine(l));
+  window.addEventListener('message', (e) => {
+    if (e.data === 'wand-tab-on') { tabActive = true; if (HOST.connected()) send('HELLO'); else hostStatus('Connect the wand at the top of the test bench.'); }
+    if (e.data === 'wand-tab-off') tabActive = false;
+    if (e.data === 'wand-link-off') hostStatus('Disconnected: reconnect at the top of the test bench.');
+  });
+}
+function hostStatus(t) { const s = document.querySelector('#say') || document.querySelector('#msg'); if (s) s.textContent = t; }
+
+let dev = null, rxc = null, buf = '', queue = Promise.resolve(), info = null, doing = null, t0 = performance.now();
+const rec = { samples: [], events: [], marks: [] };
+const takes = [];
+const t = () => Math.round(performance.now() - t0);
+
+function send(line) {
+  if (HOST) { HOST.send(line); return; }
+  const b = new TextEncoder().encode(line + '\n');
+  queue = queue.then(async () => { for (let i = 0; i < b.length; i += 20) await rxc.writeValueWithResponse(b.slice(i, i + 20)); }).catch((e) => log('!! ' + e.message));
+  log('>> ' + line);
+}
+function log(s) { const el = $('#log'); el.textContent = (el.textContent + s + '\n').split('\n').slice(-60).join('\n'); el.scrollTop = el.scrollHeight; }
+function say(s, cls = '') { $('#say').textContent = s; $('#say').className = cls; }
+
+$('#moves').innerHTML = MOVES.map(([n, d]) => `<button data-move="${n}" title="${d}" disabled>${n}</button>`).join('');
+document.querySelectorAll('[data-move]').forEach((b) => (b.onclick = () => {
+  doing = b.dataset.move;
+  document.querySelectorAll('[data-move]').forEach((x) => x.classList.toggle('on', x === b));
+  rec.marks.push({ t: t(), doing });
+  const d = MOVES.find(([n]) => n === doing)[1];
+  say(`${doing}: ${d}. Hold still until Ready…`);
+}));
+
+$('#connect').onclick = async () => {
+  if (dev?.gatt.connected) { send('STREAM 0'); send('PRACTICE 0'); setTimeout(() => dev.gatt.disconnect(), 300); return; }
+  try {
+    dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'Wand' }, { services: [NUS] }], optionalServices: [NUS] });
+    dev.addEventListener('gattserverdisconnected', () => {
+      $('#status').textContent = 'Disconnected (the recording so far is kept; reconnect to go on)'; $('#connect').textContent = 'Connect wand';
+      rec.events.push({ t: t(), line: '-- disconnected' });
+    });
+    const srv = await dev.gatt.connect(), svc = await srv.getPrimaryService(NUS);
+    rxc = await svc.getCharacteristic(RX);
+    const txc = await svc.getCharacteristic(TX);
+    txc.addEventListener('characteristicvaluechanged', (e) => {
+      buf += new TextDecoder().decode(e.target.value);
+      let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (l) onLine(l); }
+    });
+    await txc.startNotifications();
+    $('#connect').textContent = 'Disconnect';
+    send('HELLO');
+  } catch (e) { if (e.name !== 'NotFoundError') $('#status').textContent = e.message; }
+};
+
+function onLine(l) {
+  if (l.startsWith('R ')) { const n = l.slice(2).split(' ').map(Number); if (n.length >= 6) rec.samples.push([t(), ...n]); return; }
+  log('<< ' + l);
+  rec.events.push({ t: t(), line: l });
+  if (l.startsWith('INFO ')) {
+    if (!tabActive) return;
+    try { info = JSON.parse(l.slice(5)); } catch { return; }
+    rec.info = info;
+    $('#status').textContent = `${info.name} · fw ${info.fw} · axis [${info.axis.join(', ')}] · sensitivity ${info.sens}`;
+    document.querySelectorAll('[data-move], #missed, #undo, #export').forEach((b) => (b.disabled = false));
+    send('PRACTICE 1'); send('STREAM 2');
+  }
+  if (l === 'READY' && doing) say(`Ready: ${doing}`, 'ok');
+  if (l.startsWith('SPELL ') && doing) addTake(l.split(' ')[1], l);
+}
+
+function addTake(said, line) {
+  takes.push({ t: t(), doing, said, line });
+  rec.marks.push({ t: t(), take: takes.length - 1, doing, said });
+  const good = doing === 'Nothing' ? said === '?' : said === doing;
+  say(`${good ? '✓' : '✗'} wand said ${said === '?' ? 'nothing' : said}. Hold still, then again.`, good ? 'ok' : 'bad');
+  render();
+}
+$('#missed').onclick = () => { if (doing) addTake('(missed)', ''); };
+$('#undo').onclick = () => {
+  const k = takes.findLastIndex((x) => !x.dropped);
+  if (k >= 0) { takes[k].dropped = true; rec.marks.push({ t: t(), drop: k }); say('Thrown away.'); render(); }
+};
+
+function render() {
+  const live = takes.filter((x) => !x.dropped);
+  $('#tally').innerHTML = MOVES.map(([n]) => {
+    const mine = live.filter((x) => x.doing === n), ok = mine.filter((x) => (n === 'Nothing' ? x.said === '?' : x.said === n)).length;
+    return `<tr><td>${n}</td><td>${mine.length}</td><td class="${mine.length && ok === mine.length ? 'ok' : mine.length ? 'bad' : 'muted'}">${mine.length ? ok + ' / ' + mine.length : '–'}</td></tr>`;
+  }).join('');
+  $('#takes').innerHTML = takes.map((x, i) => [i, x]).filter(([, x]) => !x.dropped).slice(-12).reverse()
+    .map(([i, x]) => `<tr><td>${i + 1}</td><td>${x.doing}</td><td>${x.said}</td></tr>`).join('');
+}
+
+$('#export').onclick = () => {
+  const out = { kind: 'wand-moves', version: 1, savedAt: new Date().toISOString(), rate: 100, units: { acc: 'mg', gyro: '0.1 deg/s', seq: 'sample number (16 bit)' }, ...rec, takes };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' }));
+  a.download = `wand-moves-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
+  a.click();
+  say(`Saved ${rec.samples.length} samples, ${takes.filter((x) => !x.dropped).length} takes. Send me the file.`, 'ok');
+};
+window.addEventListener('beforeunload', (e) => { if (takes.length) { e.preventDefault(); e.returnValue = ''; } });
+render();
+</script>
+</body>
+</html>

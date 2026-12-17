@@ -245,7 +245,7 @@ export class MockWand {
     return 'INFO ' + JSON.stringify({
       name: this.s.name, fw: this.s.fw || '0.5.0-demo', ota: 1, bat: 76, volts: 3.92, chg: 0, axis: this.s.axis, thr: this.s.thr,
       sleep: this.s.sleep, wake: this.s.wake, haptics: this.s.haptics, motor: 1, irrx: 1, buzzer: 1, light: 1, uid: MOCK_UID,
-      g: this.g, c: this.c.map(({ n, k, l }) => ({ n, k, l })),
+      g: this.g, c: this.c.map(({ n, k, l, x }) => ({ n, k, l, x: x ?? -1 })),
     });
   }
 
@@ -297,15 +297,20 @@ export class MockWand {
         break;
       case 'CODE': {
         const d = rest[1].split(',').map(Number);
-        this.c[i] = { n: rest[0] === '-' ? '' : rest[0], k: +a2, l: d.length, d };
+        this.c[i] = { n: rest[0] === '-' ? '' : rest[0], k: +a2, l: d.length, d, x: -1 };
         this._save();
         this._emit(`OK CODE ${i} ${d.length}`);
         break;
       }
       case 'DUMPC': this._emit(`CODE ${i} ${this.c[i].k} ${this.c[i].n || '-'} ${this.c[i].d.join(',')}`); break;
       case 'CNAME': this.c[i].n = a2; this._save(); this._emit(`OK CNAME ${i}`); break;
-      case 'CCLR': this.c[i] = { n: '', k: 0, l: 0, d: [] }; this.g.forEach((g) => g.b === i && (g.b = -1)); this._save(); this._emit(`OK CCLR ${i}`); break;
+      case 'CCLR': this.c[i] = { n: '', k: 0, l: 0, d: [] }; this.c.forEach((c) => c.x === i && (c.x = -1)); this.g.forEach((g) => g.b === i && (g.b = -1)); this._save(); this._emit(`OK CCLR ${i}`); break;
       case 'SEND': this._emit(this.c[i]?.k ? `OK SEND ${i}` : 'ERR SEND empty'); break;
+      case 'CHAIN': {
+        const nx = a2 === '-' ? -1 : parseInt(a2, 10);
+        if (!(i >= 0 && i < 12) || (nx >= 0 && (nx >= 12 || nx === i)) || a2 == null) { this._emit('ERR CHAIN next'); break; }
+        this.c[i].x = nx; this._save(); this._emit(`OK CHAIN ${i} ${nx}`); break;
+      }
       case 'TRY': this._emit('OK TRY'); break;
       case 'BIND': this.g[i].b = a2 === '-' ? -1 : +a2; this._save(); this._emit(`OK BIND ${i} ${this.g[i].b}`); break;
       case 'SET':

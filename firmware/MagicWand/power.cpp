@@ -27,7 +27,9 @@ namespace power {
 enum : uint32_t { kMagicAddr = 8, kGxAddr = 9, kGyAddr = 10, kGzAddr = 11, kPollsAddr = 12, kSensAddr = 13, kQuietAddr = 14, kWhereAddr = 15,
                   kAxAddr = 16, kAyAddr = 17, kAzAddr = 18, kPendAddr = 19, kLowBatAddr = 20,
                   kStMagicAddr = 21, kStPollsAddr = 22, kStPollMsAddr = 23, kStWakesAddr = 24, kStAwakeAddr = 25,
-                  kStLowBatAddr = 26, kStSlowAddr = 27, kStBootMsAddr = 28 };
+                  kStLowBatAddr = 26, kStSlowAddr = 27, kStBootMsAddr = 28,
+                  kEm2WakeAddr = 29, kEm2WhyAddr = 30, kEm2TiltAddr = 31 };
+static const uint32_t kEm2WakeMagic = 0x454D3257;  // "EM2W": restarted because WAKE_EM2 saw the wand picked up
 static const uint32_t kStMagic = 0x53544154;  // "STAT": sleep statistics are valid
 static const uint32_t kLowBatMagic = 0x4C4F5742;  // "LOWB": battery was low when the wand went to sleep
 static const uint32_t kQuietMagic = 0x51554945;  // "QUIE"
@@ -62,12 +64,20 @@ void stats(Stats& st) {
   st.lowBat = LowPower.deepSleepMemoryRead(kStLowBatAddr);
   st.slow = LowPower.deepSleepMemoryRead(kStSlowAddr);
   st.bootMs = LowPower.deepSleepMemoryRead(kStBootMsAddr);
+#if WAKE_MODE == WAKE_EM2
+  // WAKE_EM2: ~25 uA while asleep (IMU low-power + chip in EM2), checks counted in pollMs (~4 mA)
+  double sleepS = (st.polls - st.slow) * (WAKE_EM2_POLL_MS / 1000.0) + st.slow * (WAKE_EM2_SLOW_MS / 1000.0) +
+                  st.lowBat * (LOW_BAT_POLL_MS / 1000.0);
+  const double kSleepUa = 25, kPollUa = 4000;
+#else
   // rough average current (assumed: ~6 mA during a check, ~12 mA awake, ~5 uA asleep)
   double sleepS = (st.polls - st.slow) * (WAKE_POLL_MS / 1000.0) + st.slow * (WAKE_POLL_SLOW_MS / 1000.0) +
                   st.lowBat * (LOW_BAT_POLL_MS / 1000.0);
+  const double kSleepUa = 5, kPollUa = 6000;
+#endif
   double totS = sleepS + st.pollMs / 1000.0 + st.awakeS;
   st.hours = totS / 3600.0;
-  st.estUa = totS > 0 ? (st.pollMs / 1000.0 * 6000 + st.awakeS * 12000.0 + sleepS * 5) / totS : 0;
+  st.estUa = totS > 0 ? (st.pollMs / 1000.0 * kPollUa + st.awakeS * 12000.0 + sleepS * kSleepUa) / totS : 0;
 }
 
 // EM4 for `ms`, woken by the BURTC timer (waking = a reboot). Same steps as
@@ -144,18 +154,25 @@ static void em4SleepIrHeldLow(uint32_t ms) {
   sleepFor(slow ? WAKE_POLL_SLOW_MS : WAKE_POLL_MS);
 }
 
-// Battery voltage from inside the poller (before begin() has run).
-static float pollBatteryVolts() {
-#ifdef PIN_VBAT_EN
-  pinMode(PIN_VBAT_EN, OUTPUT);
-  digitalWrite(PIN_VBAT_EN, HIGH);
-  delayMicroseconds(500);
-#endif
-  float v = batteryVolts();
-#ifdef PIN_VBAT_EN
-  pinMode(PIN_VBAT_EN, INPUT);
-#endif
-  return v;
+// Battery voltage (batteryVolts() switches the divider on only while it reads: 0.7.9).
+static float sleepBatteryVolts();
+static float pollBatteryVolts() { return sleepBatteryVolts(); }
+
+// The XIAO's SPI flash chip (unused by the wand) idles at several uA unless told to sleep:
+// 0xB9 = deep power-down, 0xAB = wake up. Its pins: CS PA6, CLK PA0, DI PB0 (Seeed schematic).
+static void flashCmd(uint8_t cmd) {
+  pinMode(PA6, OUTPUT); pinMode(PA0, OUTPUT); pinMode(PB0, OUTPUT);
+  digitalWrite(PA0, LOW);
+  digitalWrite(PA6, LOW);
+  for (int i = 7; i >= 0; i--) {
+    digitalWrite(PB0, (cmd >> i) & 1);
+    delayMicroseconds(1);
+    digitalWrite(PA0, HIGH);
+    delayMicroseconds(1);
+    digitalWrite(PA0, LOW);
+  }
+  digitalWrite(PA6, HIGH);
+  digitalWrite(PB0, LOW);
 }
 
 // Angle (deg) between the wand's long axis and "down". Rolling the wand
@@ -172,6 +189,19 @@ static uint32_t bootMs = 0;   // ms from chip start to our first line (the core'
 
 void earlyBoot() {
   bootMs = millis();
+#if WAKE_MODE == WAKE_EM2
+  flashCmd(0xAB);  // flash out of deep power-down (harmless if it wasn't)
+  if (LowPower.deepSleepMemoryRead(kEm2WakeAddr) == kEm2WakeMagic) {
+    LowPower.deepSleepMemoryWrite(kEm2WakeAddr, 0);
+    woke = true;
+    uint32_t w = LowPower.deepSleepMemoryRead(kEm2WhyAddr);
+    float tilt = LowPower.deepSleepMemoryRead(kEm2TiltAddr) / 10.0f;
+    static const char* const kWhy[] = {"moved (jolt)", "moved (tilt)", "button", "imu-check-failed", "battery charged"};
+    snprintf(why, sizeof(why), "%s tilt=%s polls=%lu", w < 5 ? kWhy[w] : "?", FX(tilt, 1).s,
+             (unsigned long)LowPower.deepSleepMemoryRead(kPollsAddr));
+    return;
+  }
+#endif
   quiet = LowPower.deepSleepMemoryRead(kQuietAddr) == kQuietMagic;
   // (Checked only when this isn't a wake-up from sleep, so a stale watchdog
   // flag can never stop the sleep checks from going back to sleep.)
@@ -262,7 +292,8 @@ void begin() {
   digitalWrite(PIN_USER_LED, HIGH);  // off (active LOW)
 #ifdef PIN_VBAT_EN
   pinMode(PIN_VBAT_EN, OUTPUT);
-  digitalWrite(PIN_VBAT_EN, HIGH);
+  digitalWrite(PIN_VBAT_EN, HIGH);  // battery divider on while awake (0.7.9b: switching it on only to read gave
+                                    // low, unsettled readings -> the sleep thought the battery was flat)
 #endif
 #if HAS_DOCK_SENSE
   pinMode(PIN_DOCK_SENSE, INPUT);
@@ -287,6 +318,20 @@ float batteryVolts() {
   return (sum / 8.0f) * (2.0f * 3.3f / 4095.0f);  // Seeed wiki formula, VERIFY with a meter
 }
 
+// While asleep the divider is off; switch it on, let it settle, read, switch it off again.
+static float sleepBatteryVolts() {
+#ifdef PIN_VBAT_EN
+  pinMode(PIN_VBAT_EN, OUTPUT);
+  digitalWrite(PIN_VBAT_EN, HIGH);
+  delay(30);
+#endif
+  float v = batteryVolts();
+#ifdef PIN_VBAT_EN
+  digitalWrite(PIN_VBAT_EN, LOW);
+#endif
+  return v;
+}
+
 uint8_t batteryPercent() {
   float v = batteryVolts();
   static const float V[] = {3.30f, 3.60f, 3.70f, 3.80f, 3.90f, 4.00f, 4.20f};
@@ -309,6 +354,99 @@ bool onCharger() {
 static void onWake() {}
 #endif
 
+#if WAKE_MODE == WAKE_EM2
+// ---- WAKE_EM2 (0.7.9): light sleep that never lets go of the pins --------------------
+static volatile bool buttonHit = false;
+static void onButton() { buttonHit = true; }
+
+[[noreturn]] static void em2Wake(uint32_t reason, float tiltDeg, uint32_t pollUs) {
+  stAdd(kStPollMsAddr, pollUs / 1000);
+  LowPower.deepSleepMemoryWrite(kEm2WhyAddr, reason);
+  LowPower.deepSleepMemoryWrite(kEm2TiltAddr, (uint32_t)(tiltDeg * 10));
+  LowPower.deepSleepMemoryWrite(kEm2WakeAddr, kEm2WakeMagic);
+  // Give the RF antenna switch back exactly as a power-on leaves it: a soft reset may not
+  // reset the pins, and held LOW it would leave the radio half deaf after waking (0.7.9e).
+  GPIO_PinModeSet(gpioPortB, 5, gpioModeDisabled, 0);
+  systemReset();  // one clean start into the awake firmware (the wake sound covers it)
+  while (true) {
+  }
+}
+
+// Every part that switches something on is held off (the IMU is the one exception: it watches).
+static void em2HoldPins() {
+  static const struct { GPIO_Port_TypeDef port; uint8_t pin; uint8_t level; } kHold[] = {
+      {gpioPortC, 0, 0},  // D0  buzzer: LOW = silent
+      {gpioPortC, 2, 0},  // D2  motor driver: off
+      {gpioPortC, 6, 0},  // D6  IR LED driver: off
+      {gpioPortC, 7, 0},  // D7  IR receiver power: off
+      {gpioPortA, 5, 0},  // D10 light ring power: off
+      {gpioPortA, 3, 0},  // D8  light ring data: LOW (else it feeds the ring)
+      {gpioPortC, 8, 0},  // PC8 microphone enable: off
+      {gpioPortD, 3, 0},  // PD3 battery divider: off
+      {gpioPortB, 5, 0},  // PB5 RF antenna switch power: off (~80 uA; the restart turns it back on)
+      {gpioPortA, 6, 1},  // PA6 flash chip select: deselected (and in deep power-down, below)
+      {gpioPortA, 7, 1},  // PA7 yellow LED (active LOW): off
+  };
+  for (const auto& h : kHold) GPIO_PinModeSet(h.port, h.pin, gpioModePushPull, h.level);
+}
+
+[[noreturn]] static void em2Sleep(bool lowBat) {
+  wand::Vec3 ref = {0, 0, 1};
+  wand::Vec3 ax = {settings.axis[0], settings.axis[1], settings.axis[2]};
+  if (sqrtf(ax.x * ax.x + ax.y * ax.y + ax.z * ax.z) < 0.1f) ax = {WAND_AXIS_X, WAND_AXIS_Y, WAND_AXIS_Z};
+  uint8_t sens = settings.wakeThreshold;
+  if (sens < 1 || sens > 63) sens = 3;
+  const float tiltLimit = WAKE_TILT_DEG * sens / 3.0f;
+  bool imuOn = false;
+  if (!lowBat) {
+    float shake;
+    if (!imu::quickGravity(ref, shake)) em2Wake(3, 0, 0);
+    imuOn = imu::armLowPower(sens);
+    if (!imuOn) em2Wake(3, 0, 0);
+  } else {
+    imu::powerOff();
+  }
+  flashCmd(0xB9);
+  em2HoldPins();
+#if HAS_BUTTON
+  pinMode(PIN_BUTTON, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(PIN_BUTTON), onButton, FALLING);  // PA4: wakes EM2
+#endif
+  LowPower.deepSleepMemoryWrite(kPollsAddr, 0);
+  uint32_t asleepMs = 0, pollUs = 0, polls = 0;
+  while (true) {
+    bool slow = asleepMs >= (uint32_t)WAKE_SLOW_AFTER_S * 1000u;
+    uint32_t ms = lowBat ? LOW_BAT_POLL_MS : slow ? WAKE_EM2_SLOW_MS : WAKE_EM2_POLL_MS;
+    LowPower.sleep(ms);
+    asleepMs += ms;
+    uint32_t t0 = micros();
+#if HAS_BUTTON
+    if (buttonHit || digitalRead(PIN_BUTTON) == LOW) em2Wake(2, 0, pollUs);
+#endif
+    if (lowBat) {
+      stAdd(kStLowBatAddr, 1);
+      float v = sleepBatteryVolts();
+      if (v > 2.5f && v < LOW_BAT_RESUME_V) continue;
+      em2Wake(4, 0, pollUs);  // charged: a fresh start sets the sleep up again normally
+    }
+    wand::Vec3 g;
+    bool jolt = false;
+    if (!imu::lowPowerPoll(g, jolt)) em2Wake(3, 0, pollUs);
+    float tilt = fabsf(axisPitchDeg(g, ax) - axisPitchDeg(ref, ax));
+    polls++;
+    pollUs += micros() - t0;
+    LowPower.deepSleepMemoryWrite(kPollsAddr, polls);
+    stAdd(kStPollsAddr, 1);
+    if (slow) stAdd(kStSlowAddr, 1);
+    // The first second asleep: the IMU's jolt filter is still settling after being switched to
+    // low-power (0.7.9c woke at the first check with tilt < 1 deg). Only tilt counts until then.
+    if (jolt && asleepMs > 1000) em2Wake(0, tilt, pollUs);
+    if (tilt >= tiltLimit) em2Wake(1, tilt, pollUs);
+    if (pollUs >= 100000) { stAdd(kStPollMsAddr, pollUs / 1000); pollUs %= 1000; }
+  }
+}
+#endif
+
 void deepSleep() {
   WatchdogTimer.end();  // don't let it fire while the wand sleeps
   haptics::off();
@@ -321,7 +459,14 @@ void deepSleep() {
   comm::end();  // stops BLE and Serial (Serial left open can block EM4 wake-up)
   stInit(); stAdd(kStWakesAddr, 1); stAdd(kStAwakeAddr, millis() / 1000);
 
-#if WAKE_MODE == WAKE_POLL
+#if WAKE_MODE == WAKE_EM2
+  {
+    float v = batteryVolts();
+    bool low = v > 2.5f && v < LOW_BAT_SLEEP_V;  // < 2.5 V = no battery / bad reading: ignore
+    if (low) { delay(50); v = batteryVolts(); low = v > 2.5f && v < LOW_BAT_SLEEP_V; }
+    em2Sleep(low);
+  }
+#elif WAKE_MODE == WAKE_POLL
   // Remember "which way is down" so the poller can tell if we were moved.
   wand::Vec3 g;
   float shake;
@@ -339,7 +484,7 @@ void deepSleep() {
   }
   imu::powerOff();
   {
-    float v = batteryVolts();  // VBAT_EN is still on from begin()
+    float v = batteryVolts();
     bool low = v > 2.5f && v < LOW_BAT_SLEEP_V;  // < 2.5 V = no battery / bad reading: ignore
     LowPower.deepSleepMemoryWrite(kLowBatAddr, low ? kLowBatMagic : 0);
     if (low) sleepFor(LOW_BAT_POLL_MS);

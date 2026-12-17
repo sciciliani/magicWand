@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Grip Lab · Wand Workshop</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=EB+Garamond:ital@0;1&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="app/style.css?v=23" />
+  <style>
+    .lab-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media (max-width: 760px) { .lab-grid { grid-template-columns: 1fr; } }
+    .view h3 { margin: 0 0 2px; font-family: var(--display); font-weight: 500; font-size: 16px; color: var(--gold); }
+    .view .sub { font-size: 13px; color: var(--muted); min-height: 1.3em; }
+    .trace { width: 100%; max-width: 300px; aspect-ratio: 1; display: block; margin: 8px auto 4px; }
+    .trace .bg { fill: #0d0a16; stroke: #ffffff14; stroke-width: 2; }
+    .trace .cross { stroke: #ffffff12; stroke-width: 1; }
+    .trace .line { fill: none; stroke: var(--gold); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 4px #e3bd62aa); }
+    .trace .dot { fill: #fff; }
+    .trace .arrow { stroke: var(--k1); stroke-width: 3; marker-end: url(#ah); opacity: .9; }
+    .trace text { fill: var(--muted); font: 11px var(--serif); }
+    .dir { text-align: center; font: 600 18px var(--display); min-height: 1.4em; }
+    .dir.ok { color: var(--ok); } .dir.bad { color: var(--bad); }
+    canvas.strip { width: 100%; height: 70px; display: block; background: #0d0a16; border-radius: 8px; }
+    .legend { font-size: 12px; color: var(--muted); display: flex; gap: 12px; justify-content: center; margin-top: 4px; }
+    .legend i { display: inline-block; width: 10px; height: 3px; vertical-align: middle; margin-right: 4px; }
+    .dial { width: 110px; height: 110px; }
+    .dial .ring { fill: none; stroke: var(--line); stroke-width: 6; }
+    .dial .needle { stroke: var(--gold); stroke-width: 4; stroke-linecap: round; transition: transform .1s linear; transform-origin: 55px 55px; }
+    .dial text { fill: var(--ink); font: 600 15px var(--display); text-anchor: middle; }
+    .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 14px; }
+    .kv dt { color: var(--muted); } .kv dd { margin: 0; font-family: ui-monospace, Menlo, monospace; }
+    .axis-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+    .axis-pick label { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; cursor: pointer; font-size: 14px; }
+    .axis-pick input { margin-right: 6px; }
+    .axis-pick label:has(input:checked) { border-color: var(--gold); background: #e3bd6214; }
+    .verdict { padding: 10px 12px; border-radius: 10px; margin-top: 10px; font-family: var(--serif); font-size: 17px; }
+    .verdict.ok { background: #7cc38a1a; border: 1px solid #7cc38a66; } .verdict.bad { background: #e0705e1a; border: 1px solid #e0705e66; }
+    .verdict.info { background: #8f6ad81a; border: 1px solid #8f6ad866; }
+    pre.cfg { background: #0d0a16; padding: 10px; border-radius: 8px; overflow-x: auto; font-size: 13px; margin: 8px 0 0; }
+    .steps { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+    .steps span { padding: 5px 10px; border-radius: 99px; border: 1px solid var(--line); font-size: 13px; }
+    .steps span.now { border-color: var(--gold); color: var(--gold); } .steps span.done { color: var(--ok); border-color: #7cc38a66; }
+    table.res { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
+    table.res th, table.res td { padding: 6px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+    table.res th { color: var(--muted); font-weight: 400; }
+    .ok { color: var(--ok); } .bad { color: var(--bad); }
+    svg.thumb { width: 54px; height: 54px; background: #0d0a16; border-radius: 6px; vertical-align: middle; }
+    svg.thumb polyline { fill: none; stroke: var(--gold); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+    .demo-bar { background: #8f6ad81a; border: 1px dashed #8f6ad888; border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; }
+    .demo-bar b { font-family: var(--display); font-weight: 500; color: #c9b6ff; margin-right: 6px; }
+    .big-msg { font-family: var(--serif); font-size: 19px; margin: 6px 0; }
+    .grow { flex: 1; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="logo" aria-hidden="true">✦</span>
+      <div>
+        <h1>Grip Lab</h1>
+        <p id="status" class="muted">No wand connected</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <a href="index.html" class="muted" style="margin-right:10px">← Workshop</a>
+      <button id="connectBtn" class="primary">Connect wand</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="demoBar" class="demo-bar" hidden>
+      <div class="row"><b>Demo wand</b>
+        <span class="muted">sensor mounted with</span>
+        <select id="simMount"><option>+Y</option><option>+X</option><option>-X</option><option>-Y</option><option>+Z</option></select>
+        <span class="muted">toward the tip · held rolled</span>
+        <select id="simGrip"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="small" data-sim="updown">Up-down</button><button class="small" data-sim="leftright">Left-right</button>
+        <button class="small" data-sim="circle">Circle</button><button class="small" data-sim="zigzag">ZigZag</button>
+        <button class="small" data-sim="stroke">Stroke</button><button class="small" data-sim="tipup">Tip up</button>
+        <button class="small" data-sim="pointup">Point tip up (2 s)</button>
+      </div>
+    </div>
+
+    <!-- 1. live -->
+    <section class="card">
+      <div class="card-head"><h2>Live</h2><span class="muted">Draw with the tip. Each move stays on screen until the next one.</span></div>
+      <div class="lab-grid">
+        <div class="view">
+          <h3>What the wand sees</h3>
+          <div class="sub" id="axisNow">its axis setting: —</div>
+          <svg class="trace" id="traceW" viewBox="0 0 200 200"></svg>
+          <div class="dir" id="dirW"></div>
+          <canvas class="strip" id="stripW" width="600" height="140"></canvas>
+          <div class="legend"><span><i style="background:var(--k1)"></i>right / left</span><span><i style="background:var(--k2)"></i>up / down</span><span><i style="background:var(--k3)"></i>twist</span></div>
+        </div>
+        <div class="view">
+          <h3>With the candidate axis</h3>
+          <div class="sub" id="axisCand">—</div>
+          <svg class="trace" id="traceC" viewBox="0 0 200 200"></svg>
+          <div class="dir" id="dirC"></div>
+          <canvas class="strip" id="stripC" width="600" height="140"></canvas>
+          <p class="muted" id="noRaw" hidden>This side needs firmware 0.7.6 (it streams the raw sensor: <code>STREAM 2</code>). Flash it and reconnect.</p>
+        </div>
+      </div>
+      <div class="row" style="justify-content:center;gap:24px;margin-top:8px">
+        <svg class="dial" viewBox="0 0 110 110" aria-label="Roll in the hand">
+          <circle class="ring" cx="55" cy="55" r="44" />
+          <line class="needle" id="needle" x1="55" y1="55" x2="55" y2="16" />
+          <text x="55" y="62" id="rollTxt">—</text>
+        </svg>
+        <div>
+          <div class="big-msg">Roll in your hand</div>
+          <p class="muted" style="margin:0 0 6px">Measured around the candidate axis. Hold the wand as usual and press “This is 0°”.</p>
+          <button class="small" id="zeroBtn">This is 0°</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. the long axis -->
+    <section class="card">
+      <div class="card-head"><h2>Which way does the wand point?</h2><span class="muted">handle → tip, in the sensor’s own axes</span></div>
+      <div class="lab-grid">
+        <div>
+          <p class="big-msg">1 · Tip straight up</p>
+          <p class="muted">Gravity then runs along the wand: the most exact way. Nothing is saved.</p>
+          <button id="tipUpBtn">Measure: tip up, hold still</button>
+          <p id="tipUpMsg" class="muted"></p>
+        </div>
+        <div>
+          <p class="big-msg">2 · From your moves</p>
+          <p class="muted">Spells swing the tip around axes across the wand, never around its length; the direction that hardly turns is the wand. Keeps learning while you draw.</p>
+          <dl class="kv" id="finderKv"><dt>moving samples</dt><dd>0</dd></dl>
+          <button class="small" id="finderReset">Start again</button>
+        </div>
+      </div>
+      <p class="big-msg" style="margin-top:14px">Candidate axis</p>
+      <div class="axis-pick" id="axisPick"></div>
+      <div id="axisVerdict"></div>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" id="saveAxis">Save the candidate on the wand</button>
+        <button id="calBtn">Or: CAL on the wand (tip up)</button>
+        <span id="saveMsg" class="muted"></span>
+      </div>
+      <pre class="cfg" id="cfg"></pre>
+    </section>
+
+    <!-- 3. grip test -->
+    <section class="card">
+      <div class="card-head"><h2>Grip test</h2><span class="muted">the same move in four grips must look the same</span></div>
+      <div class="row">
+        <span>Move:</span>
+        <select id="testMove"><option value="90">Up-down</option><option value="0">Left-right</option></select>
+        <button class="primary" id="testStart">Start the test</button>
+        <button id="testStop" hidden>Stop</button>
+      </div>
+      <div class="steps" id="steps"></div>
+      <p class="big-msg" id="testMsg">Draw the move twice in each grip: as you normally hold it, a quarter turn, upside down, a quarter turn the other way. Keep pointing forward.</p>
+      <table class="res" id="testTable" hidden>
+        <thead><tr><th>Grip</th><th>Roll</th><th>Wand sees</th><th></th><th>Candidate</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div id="testVerdict"></div>
+    </section>
+
+    <!-- 4. every move -->
+    <section class="card">
+      <div class="card-head"><h2>Moves</h2><span class="muted">practice mode: spells are recognised but nothing fires</span></div>
+      <table class="res" id="movesTable"><thead><tr><th>#</th><th>Roll</th><th>Wand sees</th><th>Candidate</th><th>Spell</th></tr></thead><tbody></tbody></table>
+    </section>
+  </main>
+
+  <script type="module" src="app/grip.js?v=1"></script>
+</body>
+</html>

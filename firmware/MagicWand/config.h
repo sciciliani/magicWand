@@ -7,7 +7,7 @@
 //         Tools > Protocol stack > BLE (Arduino)     <-- required (ArduinoBLE API)
 #pragma once
 
-#define FW_VERSION "0.7.2-mg24"
+#define FW_VERSION "0.8.0-mg24"
 #define BLE_NAME_PREFIX "Wand"  // advertised as "Wand-XXXX"
 
 // ------------------------------------------------------------------ pins
@@ -18,7 +18,7 @@
 //                3V3 -> 10R (or 2x 22R in parallel) -> LED long leg
 //                LED short leg -> collector; emitter -> GND   (~150 mA pulses)
 //   Vibration    D2 -> motor; other wire -> GND
-//   IR receiver  VS1838B OUT -> D3, VCC -> D7, GND -> GND
+//   IR receiver  OUT -> D3, VCC -> D7, GND -> GND   (VS1838B/TSOP, or TSMP98000/TSMP96000: see IR_RECV_CARRIER)
 //   Button       D9 -> microswitch -> GND
 //   Buzzer       D0 -> buzzer driver (see PIN_BUZZER)
 //   Light ring   D10 -> ring 5V (the pin powers it), D8 -> ring DIN, GND (see HAS_LIGHT)
@@ -40,6 +40,14 @@
 #define PIN_DOCK_SENSE D8   // unused (HAS_DOCK_SENSE 0)
 
 #define HAS_IR_RECEIVER 1
+// Which kind of receiver is on PIN_IR_RECV:
+//   0 = demodulating (VS1838B, TSOP382xx): the output goes LOW for each burst, one 38 kHz family only.
+//   1 = carrier-out "code learning" receiver (Vishay TSMP98000, TSMP96000): one short pulse per carrier
+//       cycle, any carrier 20-60 kHz. The firmware joins the pulses back into bursts and measures the
+//       real carrier, so codes learned this way are sent at the remote's own frequency (56 kHz boxes too).
+//       With a demodulating receiver's code this setting turns everything into "noise", and vice versa.
+#define IR_RECV_CARRIER 1
+#define IR_CARRIER_JOIN_US 120  // carrier pulses closer than this belong to the same burst (> 1 period at 20 kHz)
 #define HAS_MOTOR 1
 // Optional microswitch between PIN_BUTTON and GND:
 //   short press (< BUTTON_FACTORY_MS)  -> restart the wand (also wakes it up)
@@ -91,18 +99,38 @@
 // desk, or the app reconnecting by itself after a bump woke the wand) it still
 // sleeps after this long. Before 0.5.1 it never slept while connected.
 #define CONNECTED_IDLE_MS 180000UL
+// Bluetooth range (0.7.8): max TX power in 0.1 dBm (100 = +10 dBm; the stack clamps it to the
+// board's limit) and the supervision timeout asked of the computer: how long the link may go
+// without hearing it (a body between wand and computer) before it counts as lost.
+#define BLE_TX_POWER_DBM10 100
+#define BLE_SUPERVISION_MS 4000
+#define BLE_ASK_PARAMS 0   // 1 = ask for BLE_SUPERVISION_MS. Asking at connect broke HELLO on the Mac (0.7.8 test)
 #define STILL_ENERGY 25.0f
+// How spells are recognised:
+//   1 (0.8.0) = drawings (trace.h): hold still -> "ready" blink -> draw; the drawing is named
+//       (circle, zigzag, up-down, down-up, twist, thrust...) and fires the spell with that name.
+//       No training needed; works in any grip, pointing anywhere.
+//   0 = the template engine (gesture.h, DTW): spells are taught with REC.
+#define RECOGNIZER_TRACE 1
 
 // How the wand notices it was picked up:
-//   WAKE_POLL    (default, needs no extra wiring): sleep 1 s (3 s after 10 min), each check ~0.25 s awake,
-//                check whether the wand's tilt changed, go back to sleep if not.
+//   WAKE_EM2     (default, 0.7.9): light sleep (EM2) that never reboots. The IMU stays on in its
+//                own low-power mode (accel only, 12.5 Hz, ~10 uA) watching for a jolt; the chip
+//                wakes every WAKE_EM2_POLL_MS for ~1 ms, reads it (jolt or tilt change) and goes
+//                back. Every pin keeps its level the whole time: no buzzer clicks.
+//                Estimated ~20-40 uA asleep (vs ~1.5 mA for WAKE_POLL); wakes within ~0.25 s.
+//                Picked up = one restart into the normal awake firmware.
+//   WAKE_POLL    (before 0.7.9): sleep 1 s (3 s after 10 min) in EM4, each check is a full
+//                chip start (~0.25 s awake, pins let go = buzzer click).
 //                Measured (0.6.1 STATS): ~1.5 mA average at 1 s, ~0.5 mA at 3 s.
-//   WAKE_IMU_INT (~2-5 uA): IMU wake-up interrupt on PIN_IMU_INT. Needs the
-//                IMU INT1 line on an EM4-wakeup-capable pin: check the
-//                XIAO MG24 Sense schematic first, then set PIN_IMU_INT.
+//   WAKE_IMU_INT (~2-5 uA): IMU wake-up interrupt on PIN_IMU_INT. NOT POSSIBLE on the XIAO MG24
+//                Sense as built: the IMU's INT1/INT2 aren't connected to the chip (Seeed schematic).
 #define WAKE_POLL 0
 #define WAKE_IMU_INT 1
-#define WAKE_MODE WAKE_POLL
+#define WAKE_EM2 2
+#define WAKE_MODE WAKE_EM2
+#define WAKE_EM2_POLL_MS 250      // WAKE_EM2: how often the chip looks at the IMU
+#define WAKE_EM2_SLOW_MS 500      // WAKE_EM2: after WAKE_SLOW_AFTER_S asleep
 #define WAKE_POLL_MS 1000
 #define WAKE_POLL_SLOW_MS 3000   // after WAKE_SLOW_AFTER_S asleep, check only this often
 #define WAKE_SLOW_AFTER_S 600     // 10 min
@@ -121,7 +149,7 @@
 #define LOW_BAT_RESUME_V 3.60f
 #define LOW_BAT_POLL_MS 30000
 // #define PIN_IMU_INT PA5       // only for WAKE_IMU_INT, VERIFY first
-#define WAKE_THRESHOLD 3         // IMU wake-up threshold (x31 mg), WAKE_IMU_INT only
+#define WAKE_THRESHOLD 3         // IMU wake-up threshold (x31 mg), WAKE_IMU_INT only (WAKE_EM2 uses the SET wake setting)
 #define CAST_WHILE_CHARGING 0    // only meaningful with HAS_DOCK_SENSE
 
 // ------------------------------------------------------------------ IR
@@ -174,3 +202,4 @@
 // ------------------------------------------------------------------ gestures
 #define GLOBAL_THRESHOLD 0.45f
 #define COOLDOWN_MS 700
+#define CHAIN_GAP_MS 60   // pause between chained codes (CHAIN, the master code): TVs need a gap between frames

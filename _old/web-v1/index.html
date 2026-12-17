@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Wand Workshop</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=EB+Garamond:ital@0;1&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="app/style.css?v=23" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="logo" aria-hidden="true">✦</span>
+      <div>
+        <h1 data-i18n>Wand Workshop</h1>
+        <p id="status" class="muted">No wand connected</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <a href="pointer.html" class="muted" style="margin-right:8px" title="Use the wand as a laser pointer on the screen">Pointer</a>
+      <a href="grip.html" class="muted" style="margin-right:8px" title="Does a move look the same however the wand is held?">Grip lab</a>
+      <select class="lang-pick" aria-label="Language" data-i18n-title="Language"></select>
+      <button id="connectBtn" data-i18n>Release wand</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="live" aria-selected="true" data-i18n>Home</button>
+    <button role="tab" data-tab="spells" data-i18n>Spells</button>
+    <button role="tab" data-tab="devices" data-i18n>Devices</button>
+    <button role="tab" data-tab="knight" data-i18n>Knight</button>
+    <button role="tab" data-tab="training" data-i18n>Wizard</button>
+    <button role="tab" data-tab="settings" data-i18n>Settings</button>
+    <button role="tab" data-tab="codes" data-i18n>IR codes</button>
+    <button role="tab" data-tab="log" data-i18n>Log</button>
+    <button role="tab" data-tab="god" id="godTabBtn" hidden>⚡ God mode</button>
+  </nav>
+
+  <!-- A known wand: the app reconnects by itself (no Summon window) -->
+  <div id="reconnectBar" class="reconnect-bar" hidden>
+    <span class="sigil small-sigil" aria-hidden="true">✦</span>
+    <span id="reconnectMsg"></span>
+    <span class="grow"></span>
+    <select id="otherWands" hidden aria-label="Wand" data-i18n-title="Wand"></select>
+    <button id="newWandBtn" class="small" data-i18n>Connect to a new wand</button>
+  </div>
+
+  <main>
+    <!-- TRAINING ---------------------------------------------------------->
+    <section id="tab-training" class="tab" hidden>
+      <div class="card wizard-stage">
+        <div class="wizard-figure"><img id="wizImg" alt="The wizard" data-i18n-alt="The wizard" /></div>
+        <div class="wizard-talk">
+          <div class="speech"><p id="wizSay"></p></div>
+          <div id="trainArea" class="train-area"></div>
+          <div class="row wizard-controls">
+            <button id="wizVoice" class="small"></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LIVE -------------------------------------------------------------->
+    <section id="tab-live" class="tab">
+      <div class="card">
+        <div class="card-head">
+          <h2 data-i18n>Motion</h2>
+          <div class="legend">
+            <span class="k1" data-i18n>tip right</span><span class="k2" data-i18n>tip up</span>
+            <span class="k3" data-i18n>twist</span><span class="k4" data-i18n>thrust</span>
+          </div>
+        </div>
+        <canvas id="plot" height="220"></canvas>
+        <p class="muted small" data-i18n>These four signals are the same whichever way you grip the wand.</p>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <h2 data-i18n>Last spell</h2>
+          <div id="lastCast" class="last-cast muted" data-i18n>Wave the wand…</div>
+          <p class="hint" data-i18n>Before every spell: hold the wand still and centred, pointing at the device.</p>
+        </div>
+        <div class="card">
+          <h2 data-i18n>Recent moves</h2>
+          <ol id="history" class="history"></ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- SPELLS ------------------------------------------------------------>
+    <section id="tab-spells" class="tab" hidden>
+      <div class="card intro scene-wands">
+        <h2 data-i18n>Your spells</h2>
+        <div id="mySpells" class="my-spells"></div>
+      </div>
+      <div class="card">
+        <h2 data-i18n>Learn a new spell</h2>
+        <p class="muted small" data-i18n>Each one is easy to do and easy for the wand to tell apart from the others. Directions are from your point of view: "up" is toward the ceiling, "right" is to your right while you point at the device.</p>
+        <div id="moreSpells" class="more-spells"></div>
+      </div>
+      <div class="card form">
+        <h2 data-i18n>Create your own spell</h2>
+        <div class="row"><input id="customName" maxlength="15" placeholder="Name, e.g. Lumos" data-i18n-placeholder="Name, e.g. Lumos" />
+          <button id="customBtn" class="primary" data-i18n>Create</button></div>
+        <p id="customHint" class="hint"></p>
+      </div>
+    </section>
+
+    <!-- DEVICES ----------------------------------------------------------->
+    <section id="tab-devices" class="tab" hidden>
+      <div id="deviceList"></div>
+      <button id="addDeviceBtn" class="primary" data-i18n>+ Add another device</button>
+    </section>
+
+    <!-- KNIGHT ------------------------------------------------------------>
+    <section id="tab-knight" class="tab" hidden>
+      <div id="knightArea"></div>
+    </section>
+
+    <!-- CODES ------------------------------------------------------------->
+    <section id="tab-codes" class="tab" hidden>
+      <div class="card intro">
+        <h2 data-i18n>IR codes</h2>
+        <p class="muted" data-i18n>Two ways to fill a slot: <b>Learn</b> copies a button from your own remote (hold it near the wand's tip; works for air conditioners too), or <b>Library</b> picks a known code by device and brand.</p>
+      </div>
+      <div id="codeList" class="code-list"></div>
+    </section>
+
+    <!-- SETTINGS ---------------------------------------------------------->
+    <section id="tab-settings" class="tab" hidden>
+      <div class="card form">
+        <h2 data-i18n>Your wand</h2>
+        <label><span data-i18n>Your name</span>
+          <div class="row"><input id="ownerName" maxlength="24" /><button id="ownerBtn" data-i18n>Save</button></div>
+        </label>
+        <label><span data-i18n>Name</span>
+          <div class="row"><span class="muted">Wand-</span><input id="wandName" maxlength="11" placeholder="XXXX" />
+            <button id="renameBtn" data-i18n>Rename</button></div>
+          <span class="hint" data-i18n>Letters, numbers and dashes, up to 11. Empty = the factory name. The Bluetooth list shows it as Wand-&lt;name&gt;.</span>
+        </label>
+      </div>
+      <div class="card form">
+        <h2 data-i18n>Recognition</h2>
+        <label><span data-i18n>Strictness</span> <output id="thrOut"></output>
+          <input type="range" id="thr" min="0.25" max="0.9" step="0.05" />
+          <span class="hint" data-i18n>Left = strict (fewer accidental casts). Right = forgiving.</span>
+        </label>
+        <div class="row">
+          <button id="calBtn" data-i18n>Calibrate wand direction</button>
+          <span class="hint" data-i18n>Only needed if the board is mounted differently. Hold the tip straight up for 1 s.</span>
+        </div>
+      </div>
+      <div class="card form">
+        <h2 data-i18n>Battery &amp; sleep</h2>
+        <label><span data-i18n>Sleep after</span> <output id="sleepOut"></output>
+          <input type="range" id="sleep" min="10" max="300" step="5" />
+          <span class="hint" data-i18n>No motion for this long puts the wand in deep sleep. Picking it up wakes it. With this app connected it waits 3 minutes without motion or commands. Sleep now puts it to sleep at once.</span>
+        </label>
+        <label><span data-i18n>Wake sensitivity</span> <output id="wakeOut"></output>
+          <input type="range" id="wake" min="1" max="12" step="1" />
+          <span class="hint" data-i18n>How much the wand must be tilted to wake up: 3 ≈ 12°, 6 ≈ 24°, 10 ≈ 40°. Higher ignores table bumps.</span>
+        </label>
+        <label class="toggle"><input type="checkbox" id="haptics" /> <span data-i18n>Vibration feedback</span></label>
+        <div class="row">
+          <button id="buzzBtn" data-i18n>Test vibration</button>
+          <button id="sleepBtn" data-i18n>Sleep now</button>
+        </div>
+      </div>
+      <div class="card form">
+        <h2 data-i18n>Firmware</h2>
+        <p><span data-i18n>On the wand:</span> <b id="fwCurrent">—</b> · <span data-i18n>Latest:</span> <b id="fwLatest">—</b></p>
+        <div class="row">
+          <button id="fwUpdateBtn" hidden></button>
+          <button id="fwFileBtn" data-i18n>Install from a file…</button>
+          <input type="file" id="fwFile" accept=".gbl" hidden />
+        </div>
+        <progress id="fwBar" class="fw-bar" max="1" value="0" hidden></progress>
+        <p id="fwStatus" class="muted small"></p>
+        <p id="fwNote" class="hint"></p>
+        <span class="hint" data-i18n>Updates come over Bluetooth and take about a minute. If anything goes wrong, the wand keeps the firmware it has.</span>
+      </div>
+      <div class="card">
+        <h2 data-i18n>Backups</h2>
+        <p class="muted small" data-i18n>This browser keeps the last 5 copies of your wand (spells, IR codes, settings, devices). A copy is made after the setup and every time the wand learns something.</p>
+        <ul id="backupList" class="backups"></ul>
+        <div class="row"><button id="backupBtn" data-i18n>Back up now</button><button id="setupBtn" data-i18n>Run the setup again</button></div>
+      </div>
+      <div class="card form danger">
+        <h2 data-i18n>Danger zone</h2>
+        <div class="row">
+          <button id="exportBtn" data-i18n>Back up IR codes</button>
+          <button id="resetBtn" class="danger" data-i18n>Factory reset</button>
+        </div>
+      </div>
+      <div class="card"><h2 data-i18n>Device</h2><pre id="deviceInfo" class="muted small">—</pre></div>
+    </section>
+
+    <!-- GOD MODE (hidden: open the app with ?god_mode, or tap the ✦ 7 times) -->
+    <!-- Developer page, English only on purpose (not in app/lang). -->
+    <section id="tab-god" class="tab god" hidden>
+      <p id="godNote" class="warn-card" hidden></p>
+      <div class="card form">
+        <div class="card-head"><h2>Buzzer</h2><span id="godHw" class="muted small">—</span></div>
+        <label class="toggle"><input type="checkbox" id="godOn" /> <span>Sounds on (the wand's own events)</span></label>
+        <label><span>Volume</span> <output id="godVolOut"></output>
+          <input type="range" id="godVol" min="0" max="100" step="5" />
+          <span class="hint">Scales loudness, not length. The ear isn't linear: 50 % sounds about a quarter as loud.</span>
+        </label>
+        <label><span>Pitch</span> <output id="godPitchOut"></output>
+          <input type="range" id="godPitch" min="-12" max="12" step="1" />
+          <span class="hint">Moves every sound up or down. Small buzzers are loudest around 2–4 kHz: use the finder below.</span>
+        </label>
+        <label><span>Spell cast plays</span>
+          <select id="godCast">
+            <option value="cast">Carillon (cast)</option>
+            <option value="lightning">Lightning</option>
+            <option value="glow">Glow</option>
+            <option value="random">Random of the three</option>
+          </select>
+        </label>
+        <fieldset class="god-events"><legend class="hint">Events that make a sound</legend>
+          <label class="toggle"><input type="checkbox" data-ev="0" /> Spell cast</label>
+          <label class="toggle"><input type="checkbox" data-ev="4" /> Learned / saved</label>
+          <label class="toggle"><input type="checkbox" data-ev="3" /> Error</label>
+          <label class="toggle"><input type="checkbox" data-ev="5" /> Wake up</label>
+          <label class="toggle"><input type="checkbox" data-ev="6" /> Low battery</label>
+        </fieldset>
+        <span class="hint">Everything here is saved on the wand. A factory reset puts it back to on, 100 %, pitch 0, carillon, all events.</span>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Sounds</h2><span class="hint">These play even when sounds are off.</span></div>
+        <div class="god-pads" id="godPads"></div>
+        <div class="row"><button id="godAll">Play all</button><button id="godStop">Stop</button></div>
+      </div>
+      <div class="card form">
+        <div class="card-head"><h2>Light ring</h2><span id="godLightHw" class="muted small">—</span></div>
+        <div class="god-light">
+          <div class="god-ring" id="godRing" aria-label="Ring preview: tap an LED to light it on the wand"></div>
+          <div class="god-light-ctl">
+            <label class="toggle"><input type="checkbox" id="godLightOn" /> <span>Blinks on (the wand's own events)</span></label>
+            <label><span>Brightness</span> <output id="godBrightOut"></output>
+              <input type="range" id="godBright" min="0" max="100" step="5" />
+              <span class="hint">Share of the firmware's cap. Powered from a pin, the ring never lights more than 3 LEDs, and always dim.</span>
+            </label>
+            <div class="row">
+              <label class="inline">LEDs <input type="number" id="godLeds" min="1" max="16" step="1" style="width:4.5em" /></label>
+              <label class="inline">Chip <select id="godChip">
+                <option value="grb">WS2812B (3 bytes)</option>
+                <option value="grbw">RGBW (4 bytes)</option>
+                <option value="grb16">16-bit colour, WS2816 (6 bytes)</option>
+              </select></label>
+              <span class="hint">Strip prototype (may be removed). Every other LED lights, with odd colours? Pick 16-bit. Saved on the wand.</span>
+            </div>
+            <div class="row">
+              <label class="inline">Colour <input type="color" id="godPxColor" value="#ffb020" /></label>
+              <span class="hint">Tap an LED in the ring to light it on the wand for 1.5 s.</span>
+            </div>
+          </div>
+        </div>
+        <fieldset class="god-events god-light-events"><legend class="hint">Events that blink (a cast shows the same choice as its sound)</legend>
+          <label class="toggle"><input type="checkbox" data-lev="0" /> Spell cast</label>
+          <label class="toggle"><input type="checkbox" data-lev="4" /> Learned / saved</label>
+          <label class="toggle"><input type="checkbox" data-lev="3" /> Error</label>
+          <label class="toggle"><input type="checkbox" data-lev="5" /> Wake up</label>
+          <label class="toggle"><input type="checkbox" data-lev="6" /> Low battery</label>
+        </fieldset>
+        <div class="god-pads god-pads-light" id="godLightPads"></div>
+        <div class="row"><button id="godLightStop">Off</button></div>
+      </div>
+      <div class="card form">
+        <h2>Tone generator</h2>
+        <label><span>Frequency</span> <output id="godHzOut"></output>
+          <input type="range" id="godHz" min="0" max="1000" step="1" />
+        </label>
+        <div class="row">
+          <label class="inline">Hz <input type="number" id="godHzNum" min="100" max="12000" step="10" /></label>
+          <label class="inline">ms <input type="number" id="godMs" min="10" max="5000" step="10" value="500" /></label>
+          <label class="inline">duty % <input type="number" id="godDuty" min="1" max="50" step="1" value="50" /></label>
+          <button id="godTone" class="primary">Play tone</button>
+        </div>
+        <span class="hint">Duty 50 = loudest. Lower duty is softer and thinner; the sounds use it for their fades.</span>
+        <h2 class="god-sub">Sweep</h2>
+        <div class="row">
+          <label class="inline">from <input type="number" id="godSw0" min="100" max="12000" step="10" value="500" /></label>
+          <label class="inline">to <input type="number" id="godSw1" min="100" max="12000" step="10" value="6000" /></label>
+          <label class="inline">ms <input type="number" id="godSwMs" min="20" max="5000" step="100" value="3000" /></label>
+          <button id="godSweep">Play sweep</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Loudest frequency finder</h2>
+        <p class="hint">Plays 1000 → 5000 Hz in steps. Press <b>That one!</b> when it's loudest: the tone generator takes that frequency, and you can move all the sounds there with the pitch.</p>
+        <div class="god-finder"><span id="godFindHz">—</span></div>
+        <div class="row">
+          <button id="godFind">Start</button><button id="godFound" class="primary" disabled>That one!</button>
+          <button id="godUsePitch" disabled>Use as pitch</button>
+          <span id="godFindNote" class="hint"></span>
+        </div>
+      </div>
+      <div class="card"><h2>Raw</h2><pre id="godRaw" class="muted small">—</pre></div>
+    </section>
+
+    <!-- LOG --------------------------------------------------------------->
+    <section id="tab-log" class="tab" hidden>
+      <div class="card">
+        <form id="cmdForm" class="row">
+          <input id="cmdInput" placeholder="Raw command, e.g. HELLO or SEND 0" data-i18n-placeholder="Raw command, e.g. HELLO or SEND 0" autocomplete="off" />
+          <button data-i18n>Send</button>
+        </form>
+        <pre id="log" class="log"></pre>
+      </div>
+    </section>
+  </main>
+
+
+  <!-- Shown whenever no wand is connected -->
+  <dialog id="connectDlg" class="summon">
+    <select class="lang-pick small" aria-label="Language"></select>
+    <div class="sigil" aria-hidden="true">✦</div>
+    <h2 data-i18n>Summon your wand</h2>
+    <p class="muted" data-i18n>Pick the wand up to wake it: its light blinks slowly while it waits.</p>
+    <div id="knownWands" class="known"></div>
+    <button id="findBtn" class="primary big">Search for wands…</button>
+    <p id="noBle" class="warn" hidden data-i18n>This browser can't use Bluetooth. Use Chrome or Edge on a Mac, Windows or Android (iPhone browsers don't support Web Bluetooth).</p>
+    <p id="connectMsg" class="small"></p>
+    <p id="demoLink" class="small muted"><a href="?demo" data-i18n>Explore with a pretend wand</a></p>
+  </dialog>
+
+  <!-- Remote library: device / brand / button -> test -> save + bind -->
+  <dialog id="libDlg">
+    <form method="dialog">
+      <h2 id="libTitle">Remote library</h2>
+      <label><span data-i18n>Device</span> <select id="libDevice"></select></label>
+      <label><span data-i18n>Brand</span> <select id="libBrand"></select></label>
+      <p id="libNote" class="hint"></p>
+      <label><span data-i18n>Button</span> <select id="libAction"></select></label>
+      <div class="row">
+        <button type="button" id="libTest" data-i18n>Test</button>
+        <button type="button" id="libLearn" hidden>Learn from remote</button>
+      </div>
+      <p id="libState" class="hint"></p>
+      <label><span data-i18n>Cast with</span> <select id="libSpell"></select></label>
+      <menu>
+        <button value="cancel" formnovalidate data-i18n>Cancel</button>
+        <button id="libSave" class="primary" data-i18n>Save</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <!-- Spell trainer (Spells tab) -->
+  <dialog id="spellDlg" class="spell-dlg"><div id="spellDlgBody"></div></dialog>
+  <!-- What a spell does (Spells tab, ⋯ menu) -->
+  <dialog id="actionDlg" class="action-dlg"><div id="actionDlgBody"></div></dialog>
+  <!-- Add a device (Devices tab) -->
+  <dialog id="devDlg" class="dev-dlg"><div id="devDlgBody"></div></dialog>
+  <!-- A factory-fresh wand this browser knows -->
+  <dialog id="restoreDlg">
+    <h2 data-i18n>Welcome back!</h2>
+    <p id="restoreText"></p>
+    <ul id="restoreList" class="backups"></ul>
+    <menu><button id="restoreNo" data-i18n>Start fresh</button></menu>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+  <script type="module" src="app/app.js?v=26"></script>
+</body>
+</html>

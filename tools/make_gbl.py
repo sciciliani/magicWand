@@ -13,7 +13,7 @@ import argparse, json, os, re, shutil, struct, subprocess, sys, time, zlib, glob
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG = os.path.join(ROOT, "firmware", "MagicWand", "config.h")
-OUT = os.path.join(ROOT, "app", "fw")
+OUT = os.path.join(ROOT, "_old", "web-v1", "app", "fw")   # v1 only (v2 has no OTA yet)
 
 TAG_HEADER, TAG_APP, TAG_PROG, TAG_END = 0x03A617EB, 0xF40A0AF4, 0xFE0101FE, 0xFC0404FC
 APP_TYPE_MCU = 1 << 4
@@ -90,12 +90,15 @@ def main():
     ap.add_argument("hex")
     ap.add_argument("--commander", default=os.environ.get("COMMANDER"))
     ap.add_argument("--no-commander", action="store_true", help="always use the built-in GBL writer")
+    ap.add_argument("--config", default=CONFIG, help="config.h with FW_VERSION (v2: firmware/MagicWand-v2-test/config.h)")
+    ap.add_argument("--out", default=OUT, help="folder for wand-<version>.gbl + latest.json (v2: magicarts.store/sites/app/wand/fw)")
     a = ap.parse_args()
+    CONFIG_, OUT_ = a.config, a.out
 
-    ver = re.search(r'#define\s+FW_VERSION\s+"([^"]+)"', open(CONFIG).read()).group(1)
-    os.makedirs(OUT, exist_ok=True)
+    ver = re.search(r'#define\s+FW_VERSION\s+"([^"]+)"', open(CONFIG_).read()).group(1)
+    os.makedirs(OUT_, exist_ok=True)
     name = f"wand-{ver}.gbl"
-    dst = os.path.join(OUT, name)
+    dst = os.path.join(OUT_, name)
     regions = read_hex(a.hex)
     app_bytes = sum(len(d) for _, d in regions)
     print(f"firmware {ver}: {app_bytes} bytes in {len(regions)} region(s), first at 0x{regions[0][0]:08X}")
@@ -115,8 +118,8 @@ def main():
         sys.exit(f"{dst} doesn't look like a GBL file")
     info = {"version": ver, "file": name, "size": len(data), "crc32": f"{zlib.crc32(data) & 0xFFFFFFFF:08x}",
             "built": time.strftime("%Y-%m-%d %H:%M")}
-    json.dump(info, open(os.path.join(OUT, "latest.json"), "w"), indent=1)
-    print(f"wrote app/fw/{name} ({len(data)} bytes) and app/fw/latest.json")
+    json.dump(info, open(os.path.join(OUT_, "latest.json"), "w"), indent=1)
+    print(f"wrote {OUT_}/{name} ({len(data)} bytes) and latest.json")
     if len(data) > 512 * 1024:
         print("WARNING: bigger than the bootloader's 512 KB slot: the wand will refuse it")
 

@@ -35,7 +35,7 @@ struct LightBlob {
   uint32_t magic;
   light::Prefs p;
 };
-static const uint32_t kLightMagic = 0x4C475432;  // "LGT2" (0.7.2: + chip, leds)
+static const uint32_t kLightMagic = 0x4C475433;  // "LGT3" (0.7.4: back to the defaults, 8 LEDs WS2812B; 0.7.2 added chip, leds)
 static bool lightValid(const LightBlob& b) {
   return b.magic == kLightMagic && b.p.bright <= 100 && b.p.chip < light::kNumChips && b.p.leds >= 1 &&
          b.p.leds <= light::LIGHT_MAX_LEDS;

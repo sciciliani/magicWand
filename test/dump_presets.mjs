@@ -1,5 +1,5 @@
 // Prints every app preset as "<name> <khz> <d1,d2,...>" for test_ir_codec.
-import { PRESETS, LIBRARY } from '../app/ir-presets.js';
+import { PRESETS, LIBRARY } from '../_old/web-v1/app/ir-presets.js';
 for (const [brand, buttons] of Object.entries(PRESETS))
   for (const [btn, make] of Object.entries(buttons)) {
     const c = make();

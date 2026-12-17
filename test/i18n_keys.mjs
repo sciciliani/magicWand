@@ -13,36 +13,36 @@ const html = read('index.html');
 for (const m of html.matchAll(/<(\w+)\b[^>]*?\sdata-i18n(?=[\s>])[^>]*>([\s\S]*?)<\/\1>/g)) add(m[2]);
 for (const m of html.matchAll(/data-i18n-(?:placeholder|title|alt)="([^"]+)"/g)) add(m[1]);
 // t('...') everywhere, say('...') / say(x ? '...' : '...') in training.js
-for (const f of ['app/app.js', 'app/wand-link.js', 'app/training.js', 'app/spells.js', 'app/devices.js', 'app/knight.js', 'app/spell-book.js', 'app/ota.js']) {
+for (const f of ['_old/web-v1/app/app.js', '_old/web-v1/app/wand-link.js', '_old/web-v1/app/training.js', '_old/web-v1/app/spells.js', '_old/web-v1/app/devices.js', '_old/web-v1/app/knight.js', '_old/web-v1/app/spell-book.js', '_old/web-v1/app/ota.js']) {
   const src = read(f);
   for (const m of src.matchAll(new RegExp(`\\bt\\(\\s*${STR}`, 'g'))) add(unq(m[1]));
   for (const m of src.matchAll(new RegExp(`\\bsay\\(\\s*${STR}`, 'g'))) add(unq(m[1]));
-  if (f !== 'app/wand-link.js') for (const m of src.matchAll(new RegExp(`\\?\\s*${STR}\\s*:\\s*${STR}`, 'g')))
+  if (f !== '_old/web-v1/app/wand-link.js') for (const m of src.matchAll(new RegExp(`\\?\\s*${STR}\\s*:\\s*${STR}`, 'g')))
     for (const x of [unq(m[1]), unq(m[2])]) if ((/\s/.test(x) || /^[A-Z][a-z]/.test(x)) && !IGNORE.has(x) && !x.startsWith('<')) add(x);
 }
 // training.js extras: the count and retry lines
-const tr = read('app/training.js');
+const tr = read('_old/web-v1/app/training.js');
 for (const m of tr.matchAll(new RegExp(`(?:BEATS = \\[|startCycle\\(false, )([^\\]\\n]*)`, 'g')))
   for (const s of m[1].matchAll(new RegExp(STR, 'g'))) add(unq(s[1]));
 for (const m of tr.matchAll(/\? '([A-Z][^']*[.!?…])' : null/g)) add(m[1]);
 // ota.js: why the wand refused an update
-for (const m of read('app/ota.js').matchAll(/^\s*'[a-z-]+': '([^']+)',$/gm)) add(m[1]);
+for (const m of read('_old/web-v1/app/ota.js').matchAll(/^\s*'[a-z-]+': '([^']+)',$/gm)) add(m[1]);
 // spell book: names and how-tos
-for (const m of read('app/spell-book.js').matchAll(/(?:name|how): '([^']+)'/g)) add(m[1]);
+for (const m of read('_old/web-v1/app/spell-book.js').matchAll(/(?:name|how): '([^']+)'/g)) add(m[1]);
 // setup purposes, device types, their default buttons and how-tos
 for (const m of tr.matchAll(/(?:title|sub): '([^']+)'/g)) add(m[1]);
-const dv = read('app/devices.js');
+const dv = read('_old/web-v1/app/devices.js');
 for (const m of dv.matchAll(/name: '([^']+)', keys: \[([^\]]*)\]/g)) { add(m[1]); for (const k of m[2].matchAll(/'([^']+)'/g)) add(k[1]); }
 for (const m of dv.matchAll(/^  '?([^':]+?)'?: '([^']+)',$/gm)) add(m[2]);
 // training-moves.js: names, how, verdicts
-const tm = read('app/training-moves.js');
+const tm = read('_old/web-v1/app/training-moves.js');
 for (const m of tm.matchAll(/(?:name|how): '([^']+)'/g)) add(m[1]);
 for (const m of tm.matchAll(new RegExp(`(?:no\\('\\w+',\\s*|say: |\\? |: |wrongKind = |)${STR}`, 'g'))) {
   const s = unq(m[1]);
   if (/[a-z] [a-z]/i.test(s) && /[.!]$/.test(s)) add(s);
 }
 // remote library
-const { LIBRARY } = await import(root + 'app/ir-presets.js');
+const { LIBRARY } = await import(root + '_old/web-v1/app/ir-presets.js');
 for (const [dev, brands] of Object.entries(LIBRARY)) {
   add(dev);
   for (const [brand, b] of Object.entries(brands)) {

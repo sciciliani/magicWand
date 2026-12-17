@@ -5,7 +5,7 @@ const langs = ['es', 'pt', 'it', 'de'];
 let fails = 0;
 const ph = (s) => [...s.matchAll(/\{(\w+)\}|<\/?b>/g)].map((m) => m[0]).sort().join(' ');
 for (const l of langs) {
-  const dict = (await import(`../app/lang/${l}.js`)).default;
+  const dict = (await import(`../_old/web-v1/app/lang/${l}.js`)).default;
   const missing = keys.filter((k) => !(k in dict));
   const bad = Object.entries(dict).filter(([k, v]) => ph(k) !== ph(v));
   const unused = Object.keys(dict).filter((k) => !keys.includes(k));

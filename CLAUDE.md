@@ -90,6 +90,66 @@ Key decisions (agreed with Santiago, don't undo without asking):
    the 2.7 mm strip (its LEDs take 6 bytes each = `grb16`). The 8-LED WS2812B ring is the real target. If the strip is dropped,
    remove chip/leds from light.* Prefs, storage lightValid, the .ino handler, MockWand, index.html, god-mode.js and PROTOCOL.md.
 
+14. **Carrier-out receiver (0.7.3)**: `IR_RECV_CARRIER 1` in config.h = a Vishay TSMP98000/TSMP96000 on D3 (one pulse per
+   carrier cycle). ir.cpp joins pulses closer than `IR_CARRIER_JOIN_US` into bursts and measures the carrier; a learned code keeps
+   the remote's real kHz. Set 0 for a VS1838B/TSOP (demodulating). BOOT prints `IR receiver: …`; LEARN prints `IRRAW …` after
+   `ok`/`unsupported`. Not run on hardware yet.
+
+15. **Light effects in thirds (0.7.4)**: every effect lights one LED in each third of the ring (`third()` in light.cpp, 8 LEDs:
+   0, 2, 5), because the wand can be held in any grip. Cast = three gold sparks running round together. The saved light settings
+   reset once (magic LGT3) so every wand is back to the default: 8 LEDs, WS2812B (`grb`). The customer site shows no LED count
+   or chip setting; only this test bench's God mode does.
+
+16. **Chained codes / master code (0.7.5)**: `CHAIN <c> <next|->` stores the next slot in IrCode's old padding byte (`next` = slot + 1,
+   0 = none, so codes saved by older firmware have no chain and the storage layout is unchanged). A cast or `SEND` sends the whole
+   chain with `CHAIN_GAP_MS` (60) between codes. The customer site's factory set uses it for the "master code (works with most TVs)":
+   RCA → Samsung → LG → Sony TV power (~0.55 s). INFO reports `x` per code. Check on hardware: one cast powers Santiago's RCA (and a Samsung, LG, Sony).
+
+17. **Grip lab (0.7.6)**: `grip.html` (+ `app/grip.js`, `grip-math.js`, `grip-sim.js`). Santiago saw moves change with the grip
+   (up-down became left-right when the wand was rolled): the gesture engine is roll-invariant only if `WAND_AXIS_*` / the saved
+   axis really is the sensor axis along the wand, and the default `+X` was never checked. Firmware 0.7.6 adds `STREAM 2` (raw
+   sensor `R` lines) and `SET axis x y z`. The page shows the wand's own features next to features recomputed from the raw
+   sensor with a candidate axis (tip-up gravity, or the least-rotated direction over many moves), a four-grip test, and saves
+   the axis. `grip-math.js` FeatureFrame must stay a copy of `firmware/common/gesture.cpp`. `?demo` = a physics demo wand
+   whose sensor is mounted `+Y` (reproduces the bug with the factory `+X`). Next: measure the real axis, put it in config.h,
+   re-record the factory spells, then EXPORT.
+
+18. **Pointer = the spell recogniser to be (Dec 2026)**: `pointer.html` (+ `app/pointer.js`) uses STREAM 3 (raw, 50 Hz, 0.7.7).
+   The wand's axis is measured once (hold still / top mark / twist) and saved on the wand (`SET axis`); later sessions only
+   "hold still". Every time the wand moves and is then still for 0.6 s, that pose becomes the screen's centre (`setRest`):
+   the gyro alone measures the turn from the rest pose, so pointing at a wall, the ceiling or the floor, in any grip, you
+   draw on the same screen. Moves are named from the 2D path (`classify`: Circle, ZigZag, Up-down, Down-up, …).
+   **Goal agreed with Santiago:** this is the test bench for the final product. The firmware should do the same thing
+   itself (rest pose + 2D path + names), detect "Circle" etc., fire the spell's task and report the name to the UI
+   (replacing the DTW templates). Port it once it proves reliable on his real wand.
+
+19. **Sleep without reboots (0.7.9, `WAKE_MODE WAKE_EM2`)**: the IMU's INT1/INT2 are NOT wired on the XIAO MG24 Sense
+   (Seeed schematic), so `WAKE_IMU_INT` is impossible. Instead the wand sleeps in EM2 (`LowPower.sleep`), never rebooting:
+   IMU stays powered in accel low-power 12.5 Hz with its wake-up (jolt) detector latched (`imu::armLowPower`), the chip
+   wakes every 250 ms (500 ms after 10 min), reads WAKE_UP_SRC + accel (~1 ms) and compares the tilt with the rest pose.
+   Jolt or tilt -> BURAM flag + `systemReset()` into the normal firmware (BOOT says `moved (jolt|tilt)`). Every pin keeps
+   its level (the EM4 poller let go of the pins at each 1 s check: the buzzer clicked). Asleep: buzzer/motor/IR/receiver/
+   light/mic/VBAT/RF switch (PB5) held off, SPI flash in deep power-down (0xB9; 0xAB at boot), button PA4 wakes EM2.
+   Also 0.7.9: the battery divider (PD3) is on only while reading; the buzzer timer only runs while a sound plays.
+   Estimate ~20-40 uA asleep (WAKE_POLL was ~1.5 mA). Verify with STATS and a meter; `WAKE_MODE WAKE_POLL` is the fallback.
+
+20. **Spells as drawings (0.8.0, `RECOGNIZER_TRACE 1`, `trace.h/.cpp`)**: the pointer test bench's idea moved into the
+   firmware. Rest 0.6 s after a move -> `READY` + one soft gold blink (`light::ready()`); the gyro turns the rest pose,
+   the tip's direction is a 2D point; a move (fast -> calm 0.2 s) is named from its legs/turn; twist (roll about the
+   wand >1.5x the tip path) and thrust/pull (>0.7 g along the wand, tip path <30 deg) are measured separately.
+   `SPELL ...` + a compatible `MATCH g` (slot found by name: Circle, ZigZag, Stroke=down-up, TipUp=up-down, KeyTurn=twist,
+   Poke=thrust...) then `castSpell(g)`. Host test: `g++ -O2 -std=c++17 -Ifirmware/MagicWand test/test_trace.cpp
+   firmware/MagicWand/trace.cpp -o build/test_trace` (7 places incl. floor/ceiling/behind x 8 grips x 4 mountings x 6 moves:
+   100% in the simulator). Not yet on hardware. `app/pointer.js` mirrors the rules and shows the wand's own `SPELL`.
+   The app's spell slots still come from its setup flow (REC); with no slot named for a drawing, nothing fires.
+
+21. **v2 (Dec 2026): clean rewrite.** Spec: `docs/MagicWand-v2.md` (the source of truth for v2). Code: `firmware/MagicWand-v2`
+   (~1,300 lines: ble, imu, spells, ir, fx, store, power, .ino), sleep bring-up sketch `firmware/v2-tests/SleepTest`,
+   test site at the repo root (`index.html` test bench + `calibrate.html`, `make app`), spell host test `test/v2_spells.cpp` (100 % in the simulator). v1 above is reference
+   only. `firmware/MagicWand-v2-test` = the same firmware plus diagnostics (reset cause and sleep breadcrumbs in BOOT, `SET poll`,
+   `boot` in INFO), version `x.y.z-test`: experiments go there, never into `MagicWand-v2` (kept clean; only proven fixes move over).
+   The v1 test site (index, grip, pointer, app/) moved to `_old/web-v1/` (make test still uses it). Not yet compiled with the real core or run on hardware: follow the spec's bring-up order (§10).
+
 ## Next steps / ideas (not started)
 
 - Gesture template export/import (`DUMPG` / upload).
@@ -118,3 +178,4 @@ the `MagicWand.ino` handler, `MockWand` in `app/wand-link.js`, `docs/PROTOCOL.md
 3. TV and AC brands.
 
 - UI/naming: no trademarked franchise names (spell suggestions use original Latin-ish names: Aperio, Lux, Umbra…).
+- End users never calibrate anything: they pick up the wand and use it, so every detection must work live. One-time settings that depend only on how a wand is built (sensor axis inside the handle, which LED is LED 0) are measured once by Santiago and baked into the firmware defaults (config.h), so a factory reset keeps them.

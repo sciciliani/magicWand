@@ -25,6 +25,7 @@ enum Effect : uint8_t {
   kNumEvents,
   kWalk = kNumEvents,  // test: one LED at a time around the ring
   kPixel,              // test: one chosen LED, one colour
+  kReady,              // 0.8.0: one soft blink, "I'm listening" (hold still -> ready)
   kNumEffects
 };
 
@@ -62,6 +63,7 @@ const char* chipName(uint8_t chip);
 void event(sound::Sound event, sound::Sound shown);
 void test(Effect e);                                  // ignores prefs.on/events
 void pixel(uint8_t index, uint32_t rgb, uint16_t ms); // test one LED
+void ready();    // the wand is ready to read a spell (skipped while another effect plays, or light off)
 void update();   // every loop()
 bool busy();
 void off();      // stop now and power the ring down (before sleep)

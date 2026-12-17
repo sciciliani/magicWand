@@ -10,3 +10,4 @@ Ecode_t nvm3_readData(nvm3_Handle_t*, nvm3_ObjectKey_t, void*, size_t);
 Ecode_t nvm3_getObjectInfo(nvm3_Handle_t*, nvm3_ObjectKey_t, uint32_t*, size_t*);
 Ecode_t nvm3_deleteObject(nvm3_Handle_t*, nvm3_ObjectKey_t);
 bool nvm3_repackNeeded(nvm3_Handle_t*); Ecode_t nvm3_repack(nvm3_Handle_t*);
+Ecode_t nvm3_eraseAll(nvm3_Handle_t*);

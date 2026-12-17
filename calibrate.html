@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wand Calibration</title>
+<style>
+  :root { --bg:#0e0b16; --card:#18132400; --ink:#ece6f6; --muted:#9a90ad; --gold:#e3bd62; --ok:#7cc38a; --bad:#e0705e; --line:#2c2440; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, sans-serif; }
+  header { display:flex; gap:10px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  h1 { font-size:18px; margin:0 8px 0 0; color:var(--gold); font-weight:600; }
+  main { display:grid; grid-template-columns: minmax(0,1fr) 340px; gap:16px; padding:16px; max-width:1200px; margin:auto; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  section { border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:14px; }
+  h2 { font-size:15px; margin:0 0 8px; color:var(--gold); font-weight:600; }
+  button { background:#2a2140; color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:7px 12px; font:inherit; cursor:pointer; }
+  button.primary { background:var(--gold); color:#1a1408; border-color:var(--gold); font-weight:600; }
+  button:disabled { opacity:.5; cursor:default; }
+  .muted { color:var(--muted); } .ok { color:var(--ok); } .bad { color:var(--bad); }
+  canvas { width:100%; aspect-ratio: 4/3; background:#07050c; border-radius:10px; display:block; }
+  #msg { font-size:18px; min-height:1.5em; margin:8px 0; }
+  table { width:100%; border-collapse:collapse; font-size:14px; } td, th { padding:4px 6px; border-bottom:1px solid var(--line); text-align:left; }
+  pre { background:#07050c; border-radius:8px; padding:8px; max-height:220px; overflow:auto; font-size:12px; margin:0; white-space:pre-wrap; }
+  input[type=range] { width:100%; }
+</style>
+</head>
+<body>
+<header>
+  <h1>✦ Wand Calibration</h1>
+  <button id="connect" class="primary">Connect wand</button>
+  <span id="status" class="muted">Chrome on a computer, Bluetooth on</span>
+</header>
+<main>
+  <div>
+    <section>
+      <h2>Live</h2>
+      <canvas id="cv" width="800" height="600"></canvas>
+      <div id="msg" class="muted">Connect, then hold the wand still: it blinks when it's ready for a spell.</div>
+    </section>
+    <section>
+      <h2>Spells</h2>
+      <p class="muted" style="margin-top:0">Pick the spell you're about to do, do it a few times, and see what the wand reads.</p>
+      <table id="spells"><thead><tr><th>Spell</th><th>How</th><th>Right</th><th>Wrong</th></tr></thead><tbody></tbody></table>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>1 · Wand axis</h2>
+      <p class="muted" style="margin-top:0">Which way the wand points inside the board. Once per wand, saved on it.</p>
+      <button id="cal" disabled>Measure the axis</button>
+      <p id="calMsg"></p>
+    </section>
+    <section>
+      <h2>2 · Sensitivity <span id="sensV" class="muted"></span></h2>
+      <input id="sens" type="range" min="1" max="10" step="1" value="5" disabled>
+      <p class="muted" style="margin:4px 0 0">Higher = smaller, slower moves count (and more mistakes).</p>
+    </section>
+    <section>
+      <h2>3 · Sleep after <span id="sleepV" class="muted"></span></h2>
+      <input id="sleep" type="range" min="20" max="600" step="10" value="60" disabled>
+    </section>
+    <section>
+      <h2>Wand says</h2>
+      <pre id="log"></pre>
+    </section>
+  </div>
+</main>
+<script>
+// Protocol: docs/MagicWand-v2.md §5. The axis maths is the pointer test bench's (largest eigenvector of the twist).
+const NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e', RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e', TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+const SPELLS = [
+  ['ZigZag', 'left-right-left'], ['CircleCW', 'circle, clockwise'], ['CircleCCW', 'circle, anticlockwise'],
+  ['Strike', 'tip up, then hit down at the target'], ['Attack', 'fencing: wind the tip back slowly across your chest, then snap it back at the target'],
+  ['Lunge', 'twist the wrist and push forward, like a sword'], ['Hook', 'up-left, then point down at the target'],
+];
+const $ = (s) => document.querySelector(s);
+// Inside the test bench (index.html tabs) this page uses the bench's Bluetooth link instead of its own.
+const HOST = (() => { try { return window.parent !== window && window.parent.wandBridge ? window.parent.wandBridge : null; } catch { return null; } })();
+let tabActive = !HOST;   // standalone: always active; as a tab: only while its tab is showing
+if (HOST) {
+  document.querySelector('header').style.display = 'none';
+  HOST.listeners.add((l) => onLine(l));
+  window.addEventListener('message', (e) => {
+    if (e.data === 'wand-tab-on') { tabActive = true; if (HOST.connected()) send('HELLO'); else hostStatus('Connect the wand at the top of the test bench.'); }
+    if (e.data === 'wand-tab-off') tabActive = false;
+    if (e.data === 'wand-link-off') hostStatus('Disconnected: reconnect at the top of the test bench.');
+  });
+}
+function hostStatus(t) { const s = document.querySelector('#say') || document.querySelector('#msg'); if (s) s.textContent = t; }
+
+const v3 = { add: (a, b) => a.map((x, i) => x + b[i]), sub: (a, b) => a.map((x, i) => x - b[i]), mul: (a, k) => a.map((x) => x * k),
+  dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], norm: (a) => Math.hypot(...a), unit: (a) => { const n = Math.hypot(...a) || 1; return a.map((x) => x / n); },
+  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] };
+let dev = null, rxc = null, buf = '', queue = Promise.resolve(), info = null, target = 0;
+const score = Object.fromEntries(SPELLS.map(([n]) => [n, { ok: 0, bad: 0 }]));
+
+function send(line) {
+  if (HOST) { HOST.send(line); return; }
+  const b = new TextEncoder().encode(line + '\n');
+  queue = queue.then(async () => { for (let i = 0; i < b.length; i += 20) await rxc.writeValueWithResponse(b.slice(i, i + 20)); }).catch((e) => log('!! ' + e.message));
+  if (!line.startsWith('PING')) log('>> ' + line);
+}
+function log(t) { const el = $('#log'); el.textContent = (el.textContent + t + '\n').split('\n').slice(-80).join('\n'); el.scrollTop = el.scrollHeight; }
+
+$('#connect').onclick = async () => {
+  if (dev?.gatt.connected) { send('STREAM 0'); dev.gatt.disconnect(); return; }
+  try {
+    dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'Wand' }, { services: [NUS] }], optionalServices: [NUS] });
+    dev.addEventListener('gattserverdisconnected', () => { $('#status').textContent = 'Disconnected'; $('#connect').textContent = 'Connect wand'; ['#cal', '#sens', '#sleep'].forEach((s) => $(s).disabled = true); });
+    const srv = await dev.gatt.connect(), svc = await srv.getPrimaryService(NUS);
+    rxc = await svc.getCharacteristic(RX);
+    const txc = await svc.getCharacteristic(TX);
+    txc.addEventListener('characteristicvaluechanged', (e) => {
+      buf += new TextDecoder().decode(e.target.value);
+      let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (l) onLine(l); }
+    });
+    await txc.startNotifications();
+    $('#connect').textContent = 'Disconnect';
+    send('HELLO');
+  } catch (e) { if (e.name !== 'NotFoundError') $('#status').textContent = e.message; }
+};
+
+function onLine(l) {
+  if (l.startsWith('R ')) { const n = l.slice(2).split(' ').map(Number); return sample(n.slice(0, 3).map((x) => x / 1000), n.slice(3).map((x) => x / 10)); }
+  log('<< ' + l);
+  if (l.startsWith('INFO ')) {
+    if (!tabActive) return;
+    info = JSON.parse(l.slice(5));
+    $('#status').textContent = `${info.name} · fw ${info.fw} · battery ${info.bat}%`;
+    A = v3.unit(info.axis);
+    $('#sens').value = info.sens; $('#sleep').value = info.sleep; showSliders();
+    ['#cal', '#sens', '#sleep'].forEach((s) => $(s).disabled = false);
+    send('STREAM 1'); send('PRACTICE 1');
+  }
+  if (l === 'READY') { readyAt = performance.now(); restPose(); }
+  if (l.startsWith('SPELL ')) {
+    const name = l.split(' ')[1];
+    last = { name, at: performance.now(), path: trail.slice() };
+    if (target && score[SPELLS[target - 1][0]]) { const s = score[SPELLS[target - 1][0]]; if (name === SPELLS[target - 1][0]) s.ok++; else s.bad++; renderSpells(); }
+  }
+}
+
+// ---- live view: the same rest-relative map as the firmware (spells.cpp), from the raw stream
+let A = [0, 1, 0], M = null, rest = null, trail = [], readyAt = 0, last = null, still = [], gyroBias = [0, 0, 0];
+const D2R = Math.PI / 180;
+function restPose() {
+  const U = v3.unit(still.length ? still.reduce((a, b) => v3.add(a, b)) : [0, 0, 1]);
+  let up = v3.sub(U, v3.mul(A, v3.dot(U, A)));
+  if (v3.norm(up) < 0.35) up = v3.cross(A, Math.abs(A[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]);
+  up = v3.unit(up);
+  rest = { up, right: v3.unit(v3.cross(A, up)) };
+  M = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  trail = [];
+}
+function turn(g, dt) {
+  const w = v3.mul(g, D2R * dt), a = v3.norm(w); if (a < 1e-9) return;
+  const [x, y, z] = v3.mul(w, 1 / a), c = Math.cos(a), s = Math.sin(a), t = 1 - c;
+  const R = [[t*x*x+c, t*x*y-s*z, t*x*z+s*y], [t*x*y+s*z, t*y*y+c, t*y*z-s*x], [t*x*z-s*y, t*y*z+s*x, t*z*z+c]];
+  M = M.map((row) => [0, 1, 2].map((j) => row[0] * R[0][j] + row[1] * R[1][j] + row[2] * R[2][j]));
+}
+let cal = null;
+function sample(acc, gyro) {
+  const dt = 0.02;
+  const isStill = v3.norm(gyro) < 6 && Math.abs(v3.norm(acc) - 1) < 0.05;
+  still = isStill ? [...still.slice(-30), acc] : [];
+  if (cal) return calStep(acc, gyro, isStill);
+  if (!M) { if (still.length > 25) restPose(); return; }
+  turn(gyro, dt);
+  const d = M.map((r) => r[0] * A[0] + r[1] * A[1] + r[2] * A[2]);
+  const fwd = v3.dot(d, A), rx = v3.dot(d, rest.right), uy = v3.dot(d, rest.up), side = Math.hypot(rx, uy);
+  const th = Math.atan2(side, fwd) / D2R;
+  trail.push(side > 1e-6 ? [th * rx / side, th * uy / side] : [0, 0]);
+  if (trail.length > 150) trail.shift();
+}
+
+// ---- axis: hold still, point at the top mark, twist like a key
+function calStep(acc, gyro, isStill) {
+  if (cal.step === 0) { if (still.length >= 30) { cal.bias = gyro; cal.step = 1; cal.rot = [0, 0, 0]; msg('Now point at the top of your screen and hold still'); } return; }
+  if (cal.step === 1) {
+    cal.rot = v3.add(cal.rot, v3.mul(v3.sub(gyro, cal.bias), 0.02));
+    if (v3.norm(cal.rot) > 8 && still.length >= 30) { cal.R = v3.unit(cal.rot); cal.step = 2; cal.S = [[0,0,0],[0,0,0],[0,0,0]]; cal.n = 0; msg('Keep pointing there and twist the wand like a key, back and forth, then hold still'); }
+    return;
+  }
+  const g = v3.sub(gyro, cal.bias);
+  if (v3.norm(g) > 40) { for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) cal.S[i][j] += g[i] * g[j]; cal.n++; }
+  if (cal.n < 50 || still.length < 30) return;
+  let v = [1, 1, 1];
+  for (let k = 0; k < 60; k++) v = v3.unit(cal.S.map((r) => v3.dot(r, v)));   // largest eigenvector
+  const guess = v3.cross(v3.unit(still[0]), cal.R);                            // up x right = the tip, roughly
+  if (v3.dot(v, guess) < 0) v = v3.mul(v, -1);
+  A = v;
+  send(`SET axis ${v.map((x) => x.toFixed(3)).join(' ')}`);
+  $('#calMsg').innerHTML = `<span class="ok">Saved: [${v.map((x) => x.toFixed(2)).join(', ')}]</span>`;
+  msg('Done. Hold still, wait for the blink, and try the spells.');
+  cal = null; M = null;
+}
+$('#cal').onclick = () => { cal = { step: 0 }; still = []; msg('Point the wand at the middle of your screen and hold still'); };
+function msg(t) { $('#msg').textContent = t; $('#msg').className = ''; }
+
+// ---- settings
+function showSliders() { $('#sensV').textContent = $('#sens').value; $('#sleepV').textContent = $('#sleep').value + ' s'; }
+$('#sens').oninput = showSliders; $('#sleep').oninput = showSliders;
+$('#sens').onchange = () => send('SET sens ' + $('#sens').value);
+$('#sleep').onchange = () => send('SET sleep ' + $('#sleep').value);
+
+function renderSpells() {
+  $('#spells tbody').innerHTML = SPELLS.map(([n, how], i) => `<tr style="cursor:pointer;${target === i + 1 ? 'background:#2a2140' : ''}" data-i="${i + 1}"><td><b>${n}</b></td><td class="muted">${how}</td><td class="ok">${score[n].ok}</td><td class="bad">${score[n].bad}</td></tr>`).join('');
+  document.querySelectorAll('#spells tr[data-i]').forEach((tr) => tr.onclick = () => { target = +tr.dataset.i; renderSpells(); });
+}
+renderSpells();
+
+// ---- drawing
+const cv = $('#cv'), cx = cv.getContext('2d');
+function draw() {
+  const W = cv.width, H = cv.height, sc = H / 120, now = performance.now();
+  cx.clearRect(0, 0, W, H);
+  cx.strokeStyle = '#ffffff14'; cx.beginPath(); cx.moveTo(W / 2, 0); cx.lineTo(W / 2, H); cx.moveTo(0, H / 2); cx.lineTo(W, H / 2); cx.stroke();
+  const P = (p) => [W / 2 + p[0] * sc, H / 2 - p[1] * sc];
+  if (trail.length > 1) { cx.strokeStyle = '#e3bd62'; cx.lineWidth = 3; cx.beginPath(); trail.forEach((p, i) => { const [x, y] = P(p); i ? cx.lineTo(x, y) : cx.moveTo(x, y); }); cx.stroke();
+    const [x, y] = P(trail[trail.length - 1]); cx.fillStyle = '#ff6a50'; cx.beginPath(); cx.arc(x, y, 8, 0, 7); cx.fill(); }
+  const ra = 1 - (now - readyAt) / 500;
+  if (ra > 0) { cx.strokeStyle = `rgba(227,189,98,${ra})`; cx.lineWidth = 3; cx.beginPath(); cx.arc(W / 2, H / 2, 20 + (1 - ra) * 50, 0, 7); cx.stroke(); }
+  if (last && now - last.at < 3000) {
+    const a = 1 - (now - last.at) / 3000;
+    cx.fillStyle = `rgba(255,236,190,${a})`; cx.font = '600 40px system-ui'; cx.textAlign = 'center'; cx.fillText(last.name, W / 2, 56);
+  }
+  requestAnimationFrame(draw);
+}
+draw();
+if (!navigator.bluetooth) $('#status').textContent = 'This browser has no Web Bluetooth: use Chrome on a computer.';
+</script>
+</body>
+</html>
